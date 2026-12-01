@@ -42,13 +42,19 @@ A cloud session has no `gcloud` or browser to sign in with, so it uses a board k
 uv run --project "$(ls -d ~/.claude/plugins/cache/agent-board/agent-board/*/ | sort -V | tail -1)" agent-board-key
 ```
 
-It prints an `AGENT_BOARD_KEY=...` line. Then set up your cloud environment:
+It prints an `AGENT_BOARD_KEY=...` line. Then set up each cloud environment you use:
 
-1. Add the plugin to your account at claude.ai/customize/plugins.
-2. Add the board's host to the environment's allowed domains.
-3. Add the `AGENT_BOARD_KEY` line to the environment's variables, and `AGENT_BOARD_SHARE=1` to share every cloud session.
+1. Add the board's host to the environment's allowed domains.
+2. Add the `AGENT_BOARD_KEY` line to the environment's variables, and `AGENT_BOARD_SHARE=1` to share every cloud session.
+3. Add this line to the environment's setup script:
 
-The key acts as you for 90 days. Anyone who can use the environment can read its variables, so put the key in an environment only you use.
+   ```bash
+   claude plugin marketplace add felixwallis/agent-board && claude plugin install agent-board@agent-board
+   ```
+
+A cloud session does not load the plugin from your machine or from claude.ai/customize/plugins, so the setup script installs it in each new container. Each container gets the latest version. Start a new cloud session after changing the environment.
+
+The key acts as you for 90 days, so each person makes their own. Anyone who can use the environment can read its variables, so put the key in an environment only you use.
 
 ## How it works
 

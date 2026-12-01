@@ -8,8 +8,8 @@ from app.core.types import (
     StandInAnswer,
     ThreadMessage,
 )
-from app.db.tables import QuestionMessages, Questions
-from sqlalchemy import func, select
+from app.db.tables import QuestionMessages, Questions, Sessions
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 
@@ -21,6 +21,7 @@ def save_question(
 ) -> QuestionRecord:
     row = Questions(
         asker_email=asker_email,
+        asker_session_id=request.session_id,
         recipient_email=recipient_email,
         repo=request.repo,
         text=request.text,
@@ -151,13 +152,25 @@ def fetch_question_row(session: Session, question_id: UUID) -> Questions:
 
 
 def fetch_and_mark_inbox(
-    session: Session, email: str
+    session: Session, email: str, session_id: str, active_since: datetime
 ) -> tuple[tuple[QuestionRecord, ...], tuple[QuestionRecord, ...]]:
+    live_sessions = (
+        select(Sessions.session_id)
+        .where(Sessions.email == email)
+        .where(Sessions.status == "active")
+        .where(Sessions.updated_at >= active_since)
+    )
     answers_for_me = session.scalars(
         select(Questions)
         .where(Questions.asker_email == email)
         .where(Questions.status == "answered")
         .where(Questions.asker_seen.is_(False))
+        .where(
+            or_(
+                Questions.asker_session_id.in_(("", session_id)),
+                Questions.asker_session_id.not_in(live_sessions),
+            )
+        )
         .order_by(Questions.created_at)
     ).all()
     sent_to_me = session.scalars(

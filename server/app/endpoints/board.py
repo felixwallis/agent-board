@@ -73,7 +73,13 @@ def briefing(
     repo: str,
     teammate: Annotated[Teammate, Depends(verify_teammate)],
     session: Annotated[Session, Depends(get_session)],
+    session_id: str = "",
 ) -> TextResponse:
     return TextResponse(
-        text=build_briefing(session=session, email=teammate.email, repo=repo)
+        text=build_briefing(
+            session=session,
+            email=teammate.email,
+            repo=repo,
+            session_id=session_id,
+        )
     )

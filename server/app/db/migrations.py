@@ -22,6 +22,8 @@ MIGRATIONS = (
     "references projects (project_id)",
     "create index if not exists ix_questions_project_id on questions "
     "(project_id)",
+    "alter table questions add column if not exists asker_session_id text "
+    "not null default ''",
 )
 
 

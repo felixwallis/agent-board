@@ -93,7 +93,10 @@ def on_session_start(hook_input: HookInput) -> None:
             update=update,
         )
         return
-    body = get_from_board(path="/api/briefing", params={"repo": state.repo})
+    body = get_from_board(
+        path="/api/briefing",
+        params={"repo": state.repo, "session_id": hook_input.session_id},
+    )
     emit_session_start(
         text=f"{GUIDANCE}\n\n{SHARING_NUDGE}\n\n{read_text(body=body)}",
         notice=PRIVATE_SESSION_MESSAGE,
@@ -142,7 +145,11 @@ def on_user_prompt_submit(hook_input: HookInput) -> None:
         )
         emit_context(event_name="UserPromptSubmit", text=SHARED_NOTICE)
         return
-    text = read_text(body=get_from_board(path="/api/inbox", params={}))
+    text = read_text(
+        body=get_from_board(
+            path="/api/inbox", params={"session_id": hook_input.session_id}
+        )
+    )
     if text:
         emit_context(event_name="UserPromptSubmit", text=text)
 

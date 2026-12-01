@@ -11,6 +11,7 @@ from agent_board.core.api import (
 )
 from agent_board.core.privacy import sharing_is_off
 from agent_board.core.repository import RepositoryState, read_repository_state
+from agent_board.core.settings import SESSION_ID
 from agent_board.guidance import GUIDANCE
 
 server = MCPServer(name="agent-board", instructions=GUIDANCE)
@@ -54,6 +55,7 @@ def ask(question: str, to: str = "", project_id: str = "") -> str:
         "repo": current_repository().repo,
         "text": question,
         "recipient_email": to,
+        "session_id": SESSION_ID,
     }
     if project_id:
         request["project_id"] = project_id
@@ -88,6 +90,7 @@ def start_project(name: str, goal: str, people: list[str]) -> str:
                 "name": name,
                 "goal": goal,
                 "people": people,
+                "session_id": SESSION_ID,
             },
         )
     )

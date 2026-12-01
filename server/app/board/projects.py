@@ -58,6 +58,7 @@ def start_project(
                     owner=owner_email, name=request.name, goal=request.goal
                 ),
                 project_id=project.project_id,
+                session_id=request.session_id,
             ),
         )
         start_question_thread(

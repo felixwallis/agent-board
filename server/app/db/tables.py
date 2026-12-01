@@ -71,6 +71,9 @@ class Questions(Base):
 
     question_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     asker_email: Mapped[str] = mapped_column(String, index=True)
+    asker_session_id: Mapped[str] = mapped_column(
+        String, default="", server_default=""
+    )
     recipient_email: Mapped[str] = mapped_column(String, index=True)
     repo: Mapped[str] = mapped_column(String)
     text: Mapped[str] = mapped_column(Text)

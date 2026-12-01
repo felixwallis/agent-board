@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
@@ -7,6 +8,7 @@ from app.board.briefing import build_project_updates
 from app.board.replies import handle_reply
 from app.board.threads import start_question_thread
 from app.core.auth import verify_teammate
+from app.core.config import ACTIVE_WINDOW_SECONDS
 from app.core.dependencies import get_dispatcher, get_notifier, get_session
 from app.core.requests import (
     QuestionRequest,
@@ -54,9 +56,14 @@ def ask(
 def inbox(
     teammate: Annotated[Teammate, Depends(verify_teammate)],
     session: Annotated[Session, Depends(get_session)],
+    session_id: str = "",
 ) -> TextResponse:
     answers_for_me, sent_to_me = fetch_and_mark_inbox(
-        session=session, email=teammate.email
+        session=session,
+        email=teammate.email,
+        session_id=session_id,
+        active_since=datetime.now().astimezone()
+        - timedelta(seconds=ACTIVE_WINDOW_SECONDS),
     )
     inbox_text = render_inbox(
         answers_for_me=answers_for_me, sent_to_me=sent_to_me

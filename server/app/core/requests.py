@@ -33,6 +33,7 @@ class QuestionRequest(BaseModel):
     recipient_email: str = Field(default="", max_length=300)
     blocking: bool = False
     project_id: UUID | None = None
+    session_id: str = Field(default="", max_length=200)
 
 
 class ProjectRequest(BaseModel):
@@ -40,6 +41,7 @@ class ProjectRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     goal: str = Field(min_length=1, max_length=4000)
     people: list[str] = Field(min_length=1, max_length=10)
+    session_id: str = Field(default="", max_length=200)
 
 
 class ReplyRequest(BaseModel):

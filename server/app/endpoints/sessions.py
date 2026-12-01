@@ -33,7 +33,10 @@ def start_session(
     save_session_start(session=session, email=teammate.email, place=body)
     return TextResponse(
         text=build_briefing(
-            session=session, email=teammate.email, repo=body.repo
+            session=session,
+            email=teammate.email,
+            repo=body.repo,
+            session_id=body.session_id,
         )
     )
 

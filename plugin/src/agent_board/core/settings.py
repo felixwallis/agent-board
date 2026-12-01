@@ -5,6 +5,7 @@ DEPLOYED_BOARD_URL = "https://agent-board-ka7b6hhlha-nw.a.run.app"
 BOARD_URL = os.getenv("AGENT_BOARD_URL", DEPLOYED_BOARD_URL).rstrip("/")
 BOARD_KEY = os.getenv("AGENT_BOARD_KEY", "")
 SHARE_EVERY_SESSION = os.getenv("AGENT_BOARD_SHARE", "") == "1"
+SESSION_ID = os.getenv("CLAUDE_CODE_SESSION_ID", "")
 
 LATEST_PLUGIN_MANIFEST_URL = (
     "https://raw.githubusercontent.com/felixwallis/agent-board/main/"

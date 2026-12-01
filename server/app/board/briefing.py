@@ -29,7 +29,9 @@ from app.utils.formatting import (
 from sqlalchemy.orm import Session
 
 
-def build_briefing(session: Session, email: str, repo: str) -> str:
+def build_briefing(
+    session: Session, email: str, repo: str, session_id: str
+) -> str:
     now = datetime.now().astimezone()
     briefing = render_briefing(
         repo=repo,
@@ -55,7 +57,10 @@ def build_briefing(session: Session, email: str, repo: str) -> str:
         escalations=fetch_open_escalations(session=session, email=email),
     )
     answers_for_me, sent_to_me = fetch_and_mark_inbox(
-        session=session, email=email
+        session=session,
+        email=email,
+        session_id=session_id,
+        active_since=now - timedelta(seconds=ACTIVE_WINDOW_SECONDS),
     )
     inbox = render_inbox(
         answers_for_me=answers_for_me,

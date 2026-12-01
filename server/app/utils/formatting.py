@@ -118,8 +118,9 @@ def render_answer_for_me(question: QuestionRecord) -> str:
         )
     return (
         f"- {question.recipient_email}'s stand-in answered your question "
-        f"`{question.question_id}` ({question.text}), not confirmed by them: "
-        f"{question.answer}\n  Details: {link}"
+        f"`{question.question_id}` ({question.text}) from their history and "
+        f"code: {question.answer}\n"
+        f"  You can act on it. They can correct it later. Details: {link}"
     )
 
 

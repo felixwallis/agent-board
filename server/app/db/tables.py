@@ -199,3 +199,13 @@ class ProjectMembers(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     project: Mapped[Projects] = relationship(back_populates="members")
+
+
+class PluginInstalls(Base):
+    __tablename__ = "plugin_installs"
+
+    email: Mapped[str] = mapped_column(String, primary_key=True)
+    version: Mapped[str] = mapped_column(String, default="")
+    seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

@@ -19,9 +19,13 @@ class PluginUpdate:
     latest: str
 
 
+def installed_version() -> str:
+    return read_version(text=INSTALLED_PLUGIN_MANIFEST.read_text())
+
+
 def find_plugin_update() -> PluginUpdate | None:
     latest = fetch_latest_version()
-    installed = read_version(text=INSTALLED_PLUGIN_MANIFEST.read_text())
+    installed = installed_version()
     if not latest or version_parts(latest) <= version_parts(installed):
         return None
     return PluginUpdate(installed=installed, latest=latest)

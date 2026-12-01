@@ -20,6 +20,7 @@ from app.db.projects import fetch_and_mark_projects
 from app.db.questions import fetch_and_mark_inbox, fetch_open_escalations
 from app.db.sessions import fetch_active_sessions, fetch_recent_summaries
 from app.utils.formatting import (
+    OUTDATED_PLUGIN_NOTICE,
     render_briefing,
     render_inbox,
     render_org_context,
@@ -30,7 +31,11 @@ from sqlalchemy.orm import Session
 
 
 def build_briefing(
-    session: Session, email: str, repo: str, session_id: str
+    session: Session,
+    email: str,
+    repo: str,
+    session_id: str,
+    plugin_version: str,
 ) -> str:
     now = datetime.now().astimezone()
     briefing = render_briefing(
@@ -84,8 +89,11 @@ def build_briefing(
     projects = build_project_updates(
         session=session, email=email, only_new=False
     )
+    update = "" if plugin_version else OUTDATED_PLUGIN_NOTICE
     return "\n\n".join(
-        text for text in (briefing, projects, related, context, inbox) if text
+        text
+        for text in (update, briefing, projects, related, context, inbox)
+        if text
     )
 
 

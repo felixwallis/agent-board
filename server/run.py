@@ -27,6 +27,7 @@ from app.core.config import (
     TEAMMATE_AUDIENCES,
     TOKEN_CACHE_SIZE,
 )
+from app.core.dependencies import get_plugin_version
 from app.core.logging import setup_logging
 from app.core.types import BoardException
 from app.db.migrations import apply_migrations
@@ -44,7 +45,7 @@ from app.endpoints import (
 )
 from app.notify.notifiers import LogNotifier, Notifier, SlackNotifier
 from app.notify.slack_client import SlackClient
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.requests import Request
 from fastapi.responses import JSONResponse
 from google.cloud import tasks_v2
@@ -127,7 +128,9 @@ for router in (
     keys.router,
     projects.router,
 ):
-    app.include_router(router, prefix="/api")
+    app.include_router(
+        router, prefix="/api", dependencies=[Depends(get_plugin_version)]
+    )
 
 app.include_router(tasks.router)
 app.include_router(slack.router)

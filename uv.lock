@@ -93,7 +93,7 @@ server = [
 
 [[package]]
 name = "agent-board-plugin"
-version = "0.10.1"
+version = "0.10.2"
 source = { editable = "plugin" }
 dependencies = [
     { name = "httpx" },

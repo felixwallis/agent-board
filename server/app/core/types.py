@@ -193,3 +193,10 @@ class ProjectNudge:
     project: ProjectRecord
     email: str
     activity: int
+
+
+@dataclass(frozen=True)
+class PluginInstallRecord:
+    email: str
+    version: str
+    seen_at: datetime

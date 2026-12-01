@@ -6,6 +6,7 @@ from agent_board.core.settings import (
     BOARD_URL,
     REQUEST_TIMEOUT_SECONDS,
 )
+from agent_board.core.updates import installed_version
 
 __all__ = [
     "BoardClientException",
@@ -55,7 +56,10 @@ def request_board(
             f"{url}{path}",
             json=body,
             params=params,
-            headers={"Authorization": f"Bearer {token}"},
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-Agent-Board-Version": installed_version(),
+            },
             timeout=REQUEST_TIMEOUT_SECONDS,
         )
     except httpx.HTTPError as error:

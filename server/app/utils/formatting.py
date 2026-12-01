@@ -4,6 +4,7 @@ from app.core.types import (
     ConnectionRecord,
     NoteRecord,
     OrgContextRecord,
+    PluginInstallRecord,
     ProjectRecord,
     ProjectView,
     QuestionRecord,
@@ -11,6 +12,13 @@ from app.core.types import (
     SessionRecord,
 )
 from app.utils.links import details_link
+
+OUTDATED_PLUGIN_NOTICE = (
+    "The user's agent board plugin is out of date and cannot check for "
+    "updates itself. At the start of your first reply, tell the user in one "
+    "short line to run `claude plugin update agent-board@agent-board` and "
+    "then start a new session."
+)
 
 
 def render_briefing(
@@ -269,4 +277,14 @@ def render_project_start(project: ProjectRecord) -> str:
         f"for work on the project. {people} hear about it the next time they "
         "open Claude Code, and Slack mentions them only once the project is "
         "moving."
+    )
+
+
+def render_installs(installs: tuple[PluginInstallRecord, ...]) -> str:
+    if not installs:
+        return "Nobody has used the board yet."
+    return "\n".join(
+        f"- {install.email}: {install.version or 'older than 0.10.2'} "
+        f"(last seen {render_time(moment=install.seen_at)})"
+        for install in installs
     )

@@ -4,7 +4,11 @@ from app.answering.dispatch import Dispatcher
 from app.board.briefing import build_briefing
 from app.core.auth import verify_teammate
 from app.core.config import SUMMARY_INTERVAL_SECONDS
-from app.core.dependencies import get_dispatcher, get_session
+from app.core.dependencies import (
+    get_dispatcher,
+    get_plugin_version,
+    get_session,
+)
 from app.core.requests import (
     SessionIdRequest,
     SessionPlaceRequest,
@@ -29,6 +33,7 @@ def start_session(
     body: SessionPlaceRequest,
     teammate: Annotated[Teammate, Depends(verify_teammate)],
     session: Annotated[Session, Depends(get_session)],
+    plugin_version: Annotated[str, Depends(get_plugin_version)],
 ) -> TextResponse:
     save_session_start(session=session, email=teammate.email, place=body)
     return TextResponse(
@@ -37,6 +42,7 @@ def start_session(
             email=teammate.email,
             repo=body.repo,
             session_id=body.session_id,
+            plugin_version=plugin_version,
         )
     )
 

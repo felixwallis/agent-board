@@ -1,10 +1,14 @@
 from collections.abc import Generator
+from typing import Annotated
 
 from app.answering.answer import AnsweringContext
 from app.answering.dispatch import Dispatcher
 from app.answering.summarize import SummaryContext
+from app.core.auth import verify_teammate
+from app.core.types import Teammate
+from app.db.installs import save_plugin_version
 from app.notify.notifiers import Notifier
-from fastapi import Request
+from fastapi import Depends, Header, Request
 from sqlalchemy.orm import Session
 
 
@@ -27,3 +31,14 @@ def get_answering_context(request: Request) -> AnsweringContext:
 
 def get_summary_context(request: Request) -> SummaryContext:
     return request.app.state.summary_context
+
+
+def get_plugin_version(
+    teammate: Annotated[Teammate, Depends(verify_teammate)],
+    session: Annotated[Session, Depends(get_session)],
+    x_agent_board_version: Annotated[str, Header(max_length=50)] = "",
+) -> str:
+    save_plugin_version(
+        session=session, email=teammate.email, version=x_agent_board_version
+    )
+    return x_agent_board_version

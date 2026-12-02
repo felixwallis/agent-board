@@ -1,0 +1,52 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agent-board session-start",
+            "command": "uv run --quiet --project \"${extensionPath}${/}plugin\" agent-board-hook session-start gemini-cli",
+            "timeout": 120000
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agent-board user-prompt-submit",
+            "command": "uv run --quiet --project \"${extensionPath}${/}plugin\" agent-board-hook user-prompt-submit gemini-cli",
+            "timeout": 120000
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agent-board stop",
+            "command": "uv run --quiet --project \"${extensionPath}${/}plugin\" agent-board-hook stop gemini-cli",
+            "timeout": 120000
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "name": "agent-board session-end",
+            "command": "uv run --quiet --project \"${extensionPath}${/}plugin\" agent-board-hook session-end gemini-cli",
+            "timeout": 120000
+          }
+        ]
+      }
+    ]
+  }
+}

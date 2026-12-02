@@ -9,6 +9,8 @@ class SessionPlaceRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=200)
     repo: str = Field(min_length=1, max_length=300)
     branch: str = Field(default="", max_length=300)
+    client: str = Field(default="", max_length=50)
+    model: str = Field(default="", max_length=100)
 
 
 class SessionTurnRequest(SessionPlaceRequest):

@@ -60,7 +60,7 @@ def save_connections(
 
 
 def fetch_and_mark_connections(
-    session: Session, email: str
+    session: Session, email: str, session_id: str
 ) -> tuple[ConnectionRecord, ...]:
     rows = session.scalars(
         select(Connections)
@@ -74,18 +74,24 @@ def fetch_and_mark_connections(
         )
         .order_by(Connections.created_at)
     ).all()
+    records = []
     for row in rows:
-        if row.first_email == email:
-            row.first_seen = True
-        if row.second_email == email:
-            row.second_seen = True
-    records = tuple(to_connection_record(row=row) for row in rows)
+        record = to_connection_record(row=row)
+        is_first, is_second = record.viewer_sides(
+            email=email, session_id=session_id
+        )
+        if (is_first and not row.first_seen) or (
+            is_second and not row.second_seen
+        ):
+            row.first_seen = row.first_seen or is_first
+            row.second_seen = row.second_seen or is_second
+            records.append(record)
     session.commit()
-    return records
+    return tuple(records)
 
 
 def fetch_recent_connections(
-    session: Session, email: str, since: datetime, limit: int
+    session: Session, email: str, session_id: str, since: datetime, limit: int
 ) -> tuple[ConnectionRecord, ...]:
     rows = session.scalars(
         select(Connections)
@@ -99,15 +105,22 @@ def fetch_recent_connections(
         .order_by(Connections.created_at.desc())
         .limit(limit)
     )
-    return tuple(to_connection_record(row=row) for row in rows)
+    records = (to_connection_record(row=row) for row in rows)
+    return tuple(
+        record
+        for record in records
+        if any(record.viewer_sides(email=email, session_id=session_id))
+    )
 
 
 def to_connection_record(row: Connections) -> ConnectionRecord:
     return ConnectionRecord(
         kind=row.kind,
+        first_session_id=row.first_session_id,
         first_email=row.first_email,
         first_repo=row.first_repo,
         first_goal=row.first_goal,
+        second_session_id=row.second_session_id,
         second_email=row.second_email,
         second_repo=row.second_repo,
         second_goal=row.second_goal,

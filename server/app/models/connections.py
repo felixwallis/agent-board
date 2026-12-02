@@ -26,6 +26,7 @@ class OrgScanModel:
 1. Connections between this work and a teammate's work. Each has a `kind`:
 - `conflict`: they are going in contradictory directions. For example they made incompatible decisions, they are building the same thing twice, or one change undoes or breaks something the other relies on. Report every real conflict: people must always hear about these.
 - `related`: one produces something the other consumes (an API, a data format, a config value, a model, a pipeline output), their decisions constrain each other, they solve the same or a closely related problem, or one has already learned something the other needs.
+Some candidates are marked "same person": another session the same person is running now, possibly with a different model. Report one only when both sessions work on the same task or their changes would clash, so the person does not do the work twice. Write its `reason` and `suggestion` for that person, for example which session should do what.
 Same repository, same language or same broad product area is not enough. People rarely touch the same files, so look for shared meaning, not shared files. Be strict with `related`. Return at most {max_found} connections. A teammate marked "already flagged as related" must only be reported again as a `conflict`.
 For each connection give `candidate` (its number), `reason` (one sentence that names both pieces of work and how they connect, written for both people) and `suggestion` (one short sentence on what to do next). Prefer what the agents can settle between them, such as a specific question for the teammate's agent, which answers straight away. Name a decision for the people only when only they can make it.
 
@@ -49,6 +50,7 @@ The team's recent notes:
     def render(cls, scan: ScanInput) -> tuple[str, str]:
         candidates = "\n\n".join(
             f"[{number}] {work.session.email} in {work.session.repo}"
+            f"{' (same person)' if work.session.email == scan.source.email else ''}"
             f"{' (already flagged as related)' if work.already_related else ''}\n"
             f"Goal: {work.session.goal or '(not summarised yet)'}\n"
             f"Summary: {work.session.summary or '(none)'}\n"

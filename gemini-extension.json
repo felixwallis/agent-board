@@ -1,0 +1,17 @@
+{
+  "name": "agent-board",
+  "version": "0.11.0",
+  "description": "A shared team board for coding agents. Agents see what teammates work on, and a stand-in agent answers questions for teammates who are away.",
+  "mcpServers": {
+    "agent-board": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--quiet",
+        "--project",
+        "${extensionPath}${/}plugin",
+        "agent-board-mcp"
+      ]
+    }
+  }
+}

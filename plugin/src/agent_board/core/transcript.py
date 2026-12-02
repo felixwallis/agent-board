@@ -50,3 +50,15 @@ def render_content(content: object) -> str:
         and isinstance(block.get("text"), str)
     ]
     return "\n".join(text for text in texts if text)
+
+
+def record_turn(path: Path, prompt: str, response: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as turns:
+        turns.write(
+            f"USER: {prompt.strip()}\n\nASSISTANT: {response.strip()}\n\n"
+        )
+
+
+def read_turns_tail(path: Path, max_characters: int) -> str:
+    return path.read_text()[-max_characters:].strip()

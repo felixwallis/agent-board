@@ -19,8 +19,7 @@ def save_session_start(
     session: Session, email: str, place: SessionPlaceRequest
 ) -> None:
     row = fetch_owned_session(session=session, email=email, place=place)
-    row.repo = place.repo
-    row.branch = place.branch
+    apply_place(row=row, place=place)
     row.status = "active"
     row.updated_at = datetime.now().astimezone()
     session.commit()
@@ -34,8 +33,7 @@ def save_session_turn(
 ) -> bool:
     row = fetch_owned_session(session=session, email=email, place=turn)
     now = datetime.now().astimezone()
-    row.repo = turn.repo
-    row.branch = turn.branch
+    apply_place(row=row, place=turn)
     row.head_commit = turn.head_commit
     row.uncommitted = turn.uncommitted
     row.status = "active"
@@ -49,6 +47,15 @@ def save_session_turn(
         return True
     due_at = row.summarized_at + timedelta(seconds=summary_interval_seconds)
     return now >= due_at
+
+
+def apply_place(row: Sessions, place: SessionPlaceRequest) -> None:
+    row.repo = place.repo
+    row.branch = place.branch
+    if place.client:
+        row.client = place.client
+    if place.model:
+        row.model = place.model
 
 
 def save_session_end(
@@ -107,12 +114,15 @@ def fetch_owned_session(
 
 
 def fetch_active_sessions(
-    session: Session, repo: str, exclude_email: str, active_since: datetime
+    session: Session,
+    repo: str,
+    exclude_session_id: str,
+    active_since: datetime,
 ) -> tuple[SessionRecord, ...]:
     rows = session.scalars(
         select(Sessions)
         .where(Sessions.repo == repo)
-        .where(Sessions.email != exclude_email)
+        .where(Sessions.session_id != exclude_session_id)
         .where(Sessions.status == "active")
         .where(Sessions.updated_at >= active_since)
         .order_by(Sessions.updated_at.desc())
@@ -186,15 +196,27 @@ def to_session_record(row: Sessions) -> SessionRecord:
         uncommitted=row.uncommitted,
         status=row.status,
         updated_at=row.updated_at,
+        client=row.client,
+        model=row.model,
     )
 
 
 def fetch_connection_candidates(
-    session: Session, exclude_email: str, since: datetime, limit: int
+    session: Session,
+    source: SessionRecord,
+    since: datetime,
+    active_since: datetime,
+    limit: int,
 ) -> tuple[SessionRecord, ...]:
+    own_active_session = (
+        (Sessions.email == source.email)
+        & (Sessions.status == "active")
+        & (Sessions.updated_at >= active_since)
+    )
     rows = session.scalars(
         select(Sessions)
-        .where(Sessions.email != exclude_email)
+        .where(Sessions.session_id != source.session_id)
+        .where(or_(Sessions.email != source.email, own_active_session))
         .where(Sessions.updated_at >= since)
         .order_by(Sessions.updated_at.desc())
         .limit(limit)

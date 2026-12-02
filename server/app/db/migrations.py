@@ -24,6 +24,10 @@ MIGRATIONS = (
     "(project_id)",
     "alter table questions add column if not exists asker_session_id text "
     "not null default ''",
+    "alter table sessions add column if not exists client text "
+    "not null default ''",
+    "alter table sessions add column if not exists model text "
+    "not null default ''",
 )
 
 

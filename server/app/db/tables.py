@@ -38,6 +38,8 @@ class Sessions(Base):
     head_commit: Mapped[str] = mapped_column(String, default="")
     uncommitted: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[SessionStatus] = mapped_column(String, default="active")
+    client: Mapped[str] = mapped_column(String, default="", server_default="")
+    model: Mapped[str] = mapped_column(String, default="", server_default="")
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

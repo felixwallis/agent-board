@@ -3,6 +3,7 @@ from datetime import datetime, timedelta
 
 import anthropic
 from app.core.config import (
+    ACTIVE_WINDOW_SECONDS,
     CANDIDATE_NOTE_LIMIT,
     CONNECTIONS_CANDIDATE_LIMIT,
     CONNECTIONS_LOOKBACK_DAYS,
@@ -67,6 +68,8 @@ def scan_org(
         )
     for connection in connections:
         other = by_id[connection.other_session_id]
+        if other.email == scan.source.email:
+            continue
         notifier.start_thread(
             text=render_new_connection(
                 source=scan.source, other=other, connection=connection
@@ -96,8 +99,9 @@ def load_scan_input(session: Session, session_id: str) -> ScanInput:
         )
         for candidate in fetch_connection_candidates(
             session=session,
-            exclude_email=source.email,
+            source=source,
             since=now - timedelta(days=CONNECTIONS_LOOKBACK_DAYS),
+            active_since=now - timedelta(seconds=ACTIVE_WINDOW_SECONDS),
             limit=CONNECTIONS_CANDIDATE_LIMIT,
         )
         if "conflict" not in kinds.get(candidate.session_id, set())

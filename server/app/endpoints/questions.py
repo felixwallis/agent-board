@@ -4,7 +4,7 @@ from uuid import UUID
 
 from app.answering.dispatch import Dispatcher
 from app.board.asking import ask_question
-from app.board.briefing import build_project_updates
+from app.board.briefing import build_project_updates, build_related_work
 from app.board.replies import handle_reply
 from app.board.threads import start_question_thread
 from app.core.auth import verify_teammate
@@ -17,15 +17,10 @@ from app.core.requests import (
     TextResponse,
 )
 from app.core.types import Teammate
-from app.db.connections import fetch_and_mark_connections
 from app.db.org_context import fetch_and_mark_org_context
 from app.db.questions import fetch_and_mark_inbox
 from app.notify.notifiers import Notifier
-from app.utils.formatting import (
-    render_inbox,
-    render_org_context,
-    render_related_work,
-)
+from app.utils.formatting import render_inbox, render_org_context
 from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy.orm import Session
 
@@ -68,11 +63,11 @@ def inbox(
     inbox_text = render_inbox(
         answers_for_me=answers_for_me, sent_to_me=sent_to_me
     )
-    related = render_related_work(
-        connections=fetch_and_mark_connections(
-            session=session, email=teammate.email
-        ),
-        viewer_email=teammate.email,
+    related = build_related_work(
+        session=session,
+        email=teammate.email,
+        session_id=session_id,
+        only_new=True,
     )
     context = render_org_context(
         items=fetch_and_mark_org_context(session=session, email=teammate.email)

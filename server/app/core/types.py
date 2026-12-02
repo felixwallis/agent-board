@@ -35,6 +35,8 @@ class SessionRecord:
     uncommitted: str
     status: SessionStatus
     updated_at: datetime
+    client: str
+    model: str
 
 
 @dataclass(frozen=True)
@@ -117,14 +119,28 @@ class FoundConnection:
 @dataclass(frozen=True)
 class ConnectionRecord:
     kind: ConnectionKind
+    first_session_id: str
     first_email: str
     first_repo: str
     first_goal: str
+    second_session_id: str
     second_email: str
     second_repo: str
     second_goal: str
     reason: str
     suggestion: str
+
+    @property
+    def same_person(self) -> bool:
+        return self.first_email == self.second_email
+
+    def viewer_sides(self, email: str, session_id: str) -> tuple[bool, bool]:
+        if self.same_person:
+            return (
+                self.first_session_id == session_id,
+                self.second_session_id == session_id,
+            )
+        return self.first_email == email, self.second_email == email
 
 
 @dataclass(frozen=True)

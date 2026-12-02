@@ -40,10 +40,11 @@ def build_briefing(
     now = datetime.now().astimezone()
     briefing = render_briefing(
         repo=repo,
+        viewer_email=email,
         active=fetch_active_sessions(
             session=session,
             repo=repo,
-            exclude_email=email,
+            exclude_session_id=session_id,
             active_since=now - timedelta(seconds=ACTIVE_WINDOW_SECONDS),
         ),
         notes=fetch_recent_notes(
@@ -73,16 +74,9 @@ def build_briefing(
             question for question in sent_to_me if question.status == "answered"
         ),
     )
-    related = render_related_work(
-        connections=fetch_recent_connections(
-            session=session,
-            email=email,
-            since=now - timedelta(days=CONNECTIONS_LOOKBACK_DAYS),
-            limit=BRIEFING_CONNECTION_LIMIT,
-        ),
-        viewer_email=email,
+    related = build_related_work(
+        session=session, email=email, session_id=session_id, only_new=False
     )
-    fetch_and_mark_connections(session=session, email=email)
     context = render_org_context(
         items=fetch_and_mark_org_context(session=session, email=email)
     )
@@ -94,6 +88,28 @@ def build_briefing(
         text
         for text in (update, briefing, projects, related, context, inbox)
         if text
+    )
+
+
+def build_related_work(
+    session: Session, email: str, session_id: str, only_new: bool
+) -> str:
+    connections = fetch_and_mark_connections(
+        session=session, email=email, session_id=session_id
+    )
+    if not only_new:
+        connections = fetch_recent_connections(
+            session=session,
+            email=email,
+            session_id=session_id,
+            since=datetime.now().astimezone()
+            - timedelta(days=CONNECTIONS_LOOKBACK_DAYS),
+            limit=BRIEFING_CONNECTION_LIMIT,
+        )
+    return render_related_work(
+        connections=connections,
+        viewer_email=email,
+        viewer_session_id=session_id,
     )
 
 

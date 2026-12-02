@@ -13,6 +13,8 @@ from app.core.types import (
 )
 from app.utils.links import details_link
 
+CLIENT_NAMES = {"claude-code": "Claude Code", "gemini-cli": "Gemini CLI"}
+
 OUTDATED_PLUGIN_NOTICE = (
     "The user's agent board plugin is out of date and cannot check for "
     "updates itself. At the start of your first reply, tell the user in one "
@@ -23,15 +25,25 @@ OUTDATED_PLUGIN_NOTICE = (
 
 def render_briefing(
     repo: str,
+    viewer_email: str,
     active: tuple[SessionRecord, ...],
     notes: tuple[NoteRecord, ...],
     summaries: tuple[SessionRecord, ...],
     escalations: tuple[QuestionRecord, ...],
 ) -> str:
     sections = [f"# Team board for {repo}"]
-    if active:
+    mine = tuple(item for item in active if item.email == viewer_email)
+    teammates = tuple(item for item in active if item.email != viewer_email)
+    if mine:
         sections.append(
-            "## Teammates working here now\n" + render_active(sessions=active)
+            "## Your other sessions here now\n"
+            "If one works on the same task, tell the user before you start.\n"
+            + render_active(sessions=mine)
+        )
+    if teammates:
+        sections.append(
+            "## Teammates working here now\n"
+            + render_active(sessions=teammates)
         )
     if notes:
         sections.append(
@@ -61,11 +73,18 @@ def render_active(sessions: tuple[SessionRecord, ...]) -> str:
     if not sessions:
         return "Nobody else is working in this repository right now."
     return "\n".join(
-        f"- {session.email} on `{session.branch or 'no branch'}` "
+        f"- {session.email} on `{session.branch or 'no branch'}`"
+        f"{render_client(session=session)} "
         f"(last active {render_time(moment=session.updated_at)}): "
         f"{session.goal or 'goal not summarised yet'}"
         for session in sessions
     )
+
+
+def render_client(session: SessionRecord) -> str:
+    name = CLIENT_NAMES.get(session.client, session.client)
+    details = ", ".join(part for part in (name, session.model) if part)
+    return f" in {details}" if details else ""
 
 
 def render_open_escalation(question: QuestionRecord) -> str:
@@ -187,28 +206,43 @@ def render_time(moment: datetime) -> str:
 
 
 def render_related_work(
-    connections: tuple[ConnectionRecord, ...], viewer_email: str
+    connections: tuple[ConnectionRecord, ...],
+    viewer_email: str,
+    viewer_session_id: str,
 ) -> str:
     if not connections:
         return ""
-    return "# Your teammates' work\n\n" + "\n\n".join(
-        render_connection(connection=connection, viewer_email=viewer_email)
+    return "# Related work\n\n" + "\n\n".join(
+        render_connection(
+            connection=connection,
+            viewer_email=viewer_email,
+            viewer_session_id=viewer_session_id,
+        )
         for connection in connections
     )
 
 
-def render_connection(connection: ConnectionRecord, viewer_email: str) -> str:
-    mine = connection.first_email == viewer_email
-    email = connection.second_email if mine else connection.first_email
-    repo = connection.second_repo if mine else connection.first_repo
-    goal = connection.second_goal if mine else connection.first_goal
+def render_connection(
+    connection: ConnectionRecord, viewer_email: str, viewer_session_id: str
+) -> str:
+    is_first, _ = connection.viewer_sides(
+        email=viewer_email, session_id=viewer_session_id
+    )
+    email = connection.second_email if is_first else connection.first_email
+    repo = connection.second_repo if is_first else connection.first_repo
+    goal = connection.second_goal if is_first else connection.first_goal
+    owner = (
+        "Another of your sessions"
+        if connection.same_person
+        else f"{email}'s work"
+    )
     relation = (
         "may conflict with yours"
         if connection.kind == "conflict"
         else "relates to yours"
     )
     return (
-        f"- {email}'s work in `{repo}` {relation}: "
+        f"- {owner} in `{repo}` {relation}: "
         f"{goal or '(goal not summarised yet)'}\n"
         f"  {connection.reason} {connection.suggestion}"
     )

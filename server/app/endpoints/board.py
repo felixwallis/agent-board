@@ -61,13 +61,14 @@ def search(
 @router.get("/active")
 def active(
     repo: str,
-    teammate: Annotated[Teammate, Depends(verify_teammate)],
+    _teammate: Annotated[Teammate, Depends(verify_teammate)],
     session: Annotated[Session, Depends(get_session)],
+    session_id: str = "",
 ) -> TextResponse:
     sessions = fetch_active_sessions(
         session=session,
         repo=repo,
-        exclude_email=teammate.email,
+        exclude_session_id=session_id,
         active_since=datetime.now().astimezone()
         - timedelta(seconds=ACTIVE_WINDOW_SECONDS),
     )

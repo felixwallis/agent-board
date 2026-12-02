@@ -1,7 +1,4 @@
-import json
 import sys
-from dataclasses import dataclass
-from pathlib import Path
 
 from agent_board.core.api import (
     BoardClientException,
@@ -9,6 +6,12 @@ from agent_board.core.api import (
     get_from_board,
     post_to_board,
     read_text,
+)
+from agent_board.core.clients import (
+    HookInput,
+    HookOutput,
+    read_hook_input,
+    render_hook_output,
 )
 from agent_board.core.privacy import (
     is_shared,
@@ -20,13 +23,8 @@ from agent_board.core.repository import RepositoryState, read_repository_state
 from agent_board.core.settings import (
     CLAUDE_CODE,
     TRANSCRIPT_TAIL_MAX_CHARACTERS,
-    TURNS_DIRECTORY,
 )
-from agent_board.core.transcript import (
-    read_transcript_tail,
-    read_turns_tail,
-    record_turn,
-)
+from agent_board.core.transcript import read_transcript_tail
 from agent_board.core.updates import PluginUpdate, find_plugin_update
 from agent_board.guidance import (
     GUIDANCE,
@@ -40,68 +38,46 @@ from agent_board.guidance import (
     UPDATE_NUDGE,
 )
 
-
-@dataclass(frozen=True)
-class HookInput:
-    client: str
-    session_id: str
-    cwd: Path
-    transcript_path: Path
-    prompt: str
-    response: str
-    model: str
+SHARE_COMMANDS = ("/agent-board:share", "/share")
+PRIVATE_COMMANDS = ("/agent-board:private", "/private")
 
 
 def main() -> None:
     event = sys.argv[1] if len(sys.argv) > 1 else ""
     client = sys.argv[2] if len(sys.argv) > 2 else CLAUDE_CODE
-    hook_input = read_hook_input(text=sys.stdin.read(), client=client)
     try:
-        match event:
-            case "session-start":
-                on_session_start(hook_input=hook_input)
-            case "user-prompt-submit":
-                on_user_prompt_submit(hook_input=hook_input)
-            case "stop":
-                on_stop(hook_input=hook_input)
-            case "session-end":
-                on_session_end(hook_input=hook_input)
-            case _:
-                raise BoardClientException(message=f"Unknown hook {event}")
+        hook_input = read_hook_input(text=sys.stdin.read(), client=client)
+        output = run_hook(event=event, hook_input=hook_input)
     except BoardClientException as error:
         print(f"Agent board: {error.message}", file=sys.stderr)
         sys.exit(1)
+    rendered = render_hook_output(client=client, output=output)
+    if rendered:
+        print(rendered)
 
 
-def read_hook_input(text: str, client: str) -> HookInput:
-    payload = json.loads(text)
-    session_id = payload.get("session_id")
-    cwd = payload.get("cwd")
-    if not isinstance(session_id, str) or not isinstance(cwd, str):
-        raise BoardClientException(message="The hook input has no session")
-    return HookInput(
-        client=client,
-        session_id=session_id,
-        cwd=Path(cwd),
-        transcript_path=Path(
-            read_string(payload=payload, key="transcript_path")
-        ),
-        prompt=read_string(payload=payload, key="prompt"),
-        response=read_string(payload=payload, key="prompt_response"),
-        model=read_string(payload=payload, key="model"),
-    )
+def run_hook(event: str, hook_input: HookInput) -> HookOutput | None:
+    match event:
+        case "session-start":
+            return on_session_start(hook_input=hook_input)
+        case "user-prompt-submit":
+            return on_user_prompt_submit(hook_input=hook_input)
+        case "stop":
+            return on_stop(hook_input=hook_input)
+        case "session-end":
+            return on_session_end(hook_input=hook_input)
+        case _:
+            raise BoardClientException(message=f"Unknown hook {event}")
 
 
-def read_string(payload: dict[str, object], key: str) -> str:
-    value = payload.get(key, "")
-    return value if isinstance(value, str) else ""
-
-
-def on_session_start(hook_input: HookInput) -> None:
+def on_session_start(hook_input: HookInput) -> HookOutput:
     update = find_plugin_update()
     text, notice = build_session_start(hook_input=hook_input)
-    emit_session_start(
-        text=text, notice=notice, update=update, client=hook_input.client
+    output = HookOutput(event_name="SessionStart", text=text, notice=notice)
+    if update is None:
+        return output
+    return add_update_nudge(
+        output=output, update=update, client=hook_input.client
     )
 
 
@@ -125,12 +101,9 @@ def build_session_start(hook_input: HookInput) -> tuple[str, str]:
     )
 
 
-def emit_session_start(
-    text: str, notice: str, update: PluginUpdate | None, client: str
-) -> None:
-    if update is None:
-        emit_context(event_name="SessionStart", text=text, notice=notice)
-        return
+def add_update_nudge(
+    output: HookOutput, update: PluginUpdate, client: str
+) -> HookOutput:
     command = UPDATE_COMMANDS[client]
     nudge = UPDATE_NUDGE.format(
         latest=update.latest, installed=update.installed, command=command
@@ -138,25 +111,26 @@ def emit_session_start(
     message = UPDATE_MESSAGE.format(
         latest=update.latest, installed=update.installed, command=command
     )
-    emit_context(
-        event_name="SessionStart",
-        text=f"{nudge}\n\n{text}",
-        notice="\n".join(line for line in (message, notice) if line),
+    return HookOutput(
+        event_name=output.event_name,
+        text=f"{nudge}\n\n{output.text}",
+        notice="\n".join(line for line in (message, output.notice) if line),
     )
 
 
-def on_user_prompt_submit(hook_input: HookInput) -> None:
+def on_user_prompt_submit(hook_input: HookInput) -> HookOutput | None:
+    if not hook_input.first_call:
+        return None
     words = hook_input.prompt.split()
     command = words[0] if words else ""
-    if command in ("/agent-board:private", "/private"):
+    if command in PRIVATE_COMMANDS:
         mark_private(session_id=hook_input.session_id)
         post_to_board(
             path="/api/sessions/forget",
             body={"session_id": hook_input.session_id},
         )
-        emit_context(event_name="UserPromptSubmit", text=PRIVATE_NOTICE)
-        return
-    if command in ("/agent-board:share", "/share"):
+        return HookOutput(event_name="UserPromptSubmit", text=PRIVATE_NOTICE)
+    if command in SHARE_COMMANDS:
         mark_shared(session_id=hook_input.session_id)
         post_to_board(
             path="/api/sessions/start",
@@ -165,15 +139,15 @@ def on_user_prompt_submit(hook_input: HookInput) -> None:
                 state=read_repository_state(directory=hook_input.cwd),
             ),
         )
-        emit_context(event_name="UserPromptSubmit", text=SHARED_NOTICE)
-        return
+        return HookOutput(event_name="UserPromptSubmit", text=SHARED_NOTICE)
     text = read_text(
         body=get_from_board(
             path="/api/inbox", params={"session_id": hook_input.session_id}
         )
     )
-    if text:
-        emit_context(event_name="UserPromptSubmit", text=text)
+    if not text:
+        return None
+    return HookOutput(event_name="UserPromptSubmit", text=text)
 
 
 def on_stop(hook_input: HookInput) -> None:
@@ -188,32 +162,16 @@ def on_stop(hook_input: HookInput) -> None:
             **session_place(hook_input=hook_input, state=state),
             "head_commit": state.head_commit,
             "uncommitted": state.uncommitted,
-            "transcript_tail": build_transcript_tail(hook_input=hook_input),
+            "transcript_tail": read_transcript_tail(
+                path=hook_input.transcript_path,
+                max_characters=TRANSCRIPT_TAIL_MAX_CHARACTERS,
+                client=hook_input.client,
+            ),
         },
     )
 
 
-def build_transcript_tail(hook_input: HookInput) -> str:
-    if hook_input.client == CLAUDE_CODE:
-        return read_transcript_tail(
-            path=hook_input.transcript_path,
-            max_characters=TRANSCRIPT_TAIL_MAX_CHARACTERS,
-        )
-    turns = turns_file(session_id=hook_input.session_id)
-    record_turn(
-        path=turns, prompt=hook_input.prompt, response=hook_input.response
-    )
-    return read_turns_tail(
-        path=turns, max_characters=TRANSCRIPT_TAIL_MAX_CHARACTERS
-    )
-
-
-def turns_file(session_id: str) -> Path:
-    return TURNS_DIRECTORY / f"{session_id}.txt"
-
-
 def on_session_end(hook_input: HookInput) -> None:
-    turns_file(session_id=hook_input.session_id).unlink(missing_ok=True)
     if not is_shared(
         session_id=hook_input.session_id, directory=hook_input.cwd
     ):
@@ -235,15 +193,3 @@ def session_place(
         "client": hook_input.client,
         "model": hook_input.model,
     }
-
-
-def emit_context(event_name: str, text: str, notice: str = "") -> None:
-    output: dict[str, object] = {
-        "hookSpecificOutput": {
-            "hookEventName": event_name,
-            "additionalContext": text,
-        }
-    }
-    if notice:
-        output["systemMessage"] = notice
-    print(json.dumps(output))

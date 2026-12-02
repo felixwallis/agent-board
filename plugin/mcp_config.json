@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "agent-board": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec uv run --quiet --project \"$PLUGIN_ROOT\" agent-board-mcp"
+      ]
+    }
+  }
+}

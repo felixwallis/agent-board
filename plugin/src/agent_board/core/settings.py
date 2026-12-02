@@ -5,10 +5,12 @@ DEPLOYED_BOARD_URL = "https://agent-board-ka7b6hhlha-nw.a.run.app"
 BOARD_URL = os.getenv("AGENT_BOARD_URL", DEPLOYED_BOARD_URL).rstrip("/")
 BOARD_KEY = os.getenv("AGENT_BOARD_KEY", "")
 SHARE_EVERY_SESSION = os.getenv("AGENT_BOARD_SHARE", "") == "1"
-SESSION_ID = os.getenv("CLAUDE_CODE_SESSION_ID", "")
+SESSION_ID = os.getenv("CLAUDE_CODE_SESSION_ID") or os.getenv(
+    "ANTIGRAVITY_CONVERSATION_ID", ""
+)
 
 CLAUDE_CODE = "claude-code"
-GEMINI_CLI = "gemini-cli"
+ANTIGRAVITY = "antigravity"
 
 LATEST_PLUGIN_MANIFEST_URL = (
     "https://raw.githubusercontent.com/felixwallis/agent-board/main/"
@@ -24,7 +26,6 @@ PRIVATE_SESSIONS_DIRECTORY = CONFIG_DIRECTORY / "private-sessions"
 PRIVATE_FOLDER_MARKER = ".agent-board-private"
 SHARED_SESSIONS_DIRECTORY = CONFIG_DIRECTORY / "shared-sessions"
 SHARED_FOLDER_MARKER = ".agent-board-shared"
-TURNS_DIRECTORY = CONFIG_DIRECTORY / "turns"
 
 TOKEN_REFRESH_MARGIN_SECONDS = 300
 GCLOUD_TIMEOUT_SECONDS = 30

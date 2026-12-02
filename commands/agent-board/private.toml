@@ -1,3 +1,0 @@
-description = "Take this session off the team board and delete what it shared"
-prompt = """/agent-board:private
-The user made this session private. It is off the team board, and what it had shared is deleted. Confirm that in one short sentence, and do not use `post` or `ask` in this session."""

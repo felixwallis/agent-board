@@ -1,0 +1,25 @@
+{
+  "agent-board": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "uv run --quiet --project . agent-board-hook session-start antigravity",
+        "timeout": 120
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "uv run --quiet --project . agent-board-hook user-prompt-submit antigravity",
+        "timeout": 60
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "uv run --quiet --project . agent-board-hook stop antigravity",
+        "timeout": 60
+      }
+    ]
+  }
+}

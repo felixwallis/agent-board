@@ -1,14 +1,21 @@
 import json
+import re
 from pathlib import Path
 
+from agent_board.core.settings import ANTIGRAVITY
 
-def read_transcript_tail(path: Path, max_characters: int) -> str:
+USER_REQUEST_PATTERN = re.compile(
+    r"<USER_REQUEST>(.*?)</USER_REQUEST>", re.DOTALL
+)
+
+
+def read_transcript_tail(path: Path, max_characters: int, client: str) -> str:
     if not path.is_file():
         return ""
     turns = [
         turn
         for line in path.read_text().splitlines()
-        if (turn := render_line(line=line))
+        if (turn := render_line(line=line, client=client))
     ]
     tail: list[str] = []
     length = 0
@@ -20,21 +27,39 @@ def read_transcript_tail(path: Path, max_characters: int) -> str:
     return "\n\n".join(reversed(tail))
 
 
-def render_line(line: str) -> str:
+def render_line(line: str, client: str) -> str:
     try:
         entry = json.loads(line)
     except json.JSONDecodeError:
         return ""
-    if not isinstance(entry, dict) or entry.get("type") not in (
-        "user",
-        "assistant",
-    ):
+    if not isinstance(entry, dict):
+        return ""
+    if client == ANTIGRAVITY:
+        return render_antigravity_entry(entry=entry)
+    return render_claude_entry(entry=entry)
+
+
+def render_antigravity_entry(entry: dict[str, object]) -> str:
+    content = entry.get("content")
+    if not isinstance(content, str):
+        return ""
+    if entry.get("type") == "USER_INPUT":
+        match = USER_REQUEST_PATTERN.search(content)
+        return f"USER: {match.group(1).strip()}" if match else ""
+    if entry.get("type") == "PLANNER_RESPONSE" and content.strip():
+        return f"ASSISTANT: {content.strip()}"
+    return ""
+
+
+def render_claude_entry(entry: dict[str, object]) -> str:
+    role = entry.get("type")
+    if not isinstance(role, str) or role not in ("user", "assistant"):
         return ""
     message = entry.get("message")
     if not isinstance(message, dict):
         return ""
     text = render_content(content=message.get("content"))
-    return f"{entry['type'].upper()}: {text}" if text else ""
+    return f"{role.upper()}: {text}" if text else ""
 
 
 def render_content(content: object) -> str:
@@ -50,15 +75,3 @@ def render_content(content: object) -> str:
         and isinstance(block.get("text"), str)
     ]
     return "\n".join(text for text in texts if text)
-
-
-def record_turn(path: Path, prompt: str, response: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a") as turns:
-        turns.write(
-            f"USER: {prompt.strip()}\n\nASSISTANT: {response.strip()}\n\n"
-        )
-
-
-def read_turns_tail(path: Path, max_characters: int) -> str:
-    return path.read_text()[-max_characters:].strip()

@@ -13,7 +13,7 @@ from app.core.types import (
 )
 from app.utils.links import details_link
 
-CLIENT_NAMES = {"claude-code": "Claude Code", "gemini-cli": "Gemini CLI"}
+CLIENT_NAMES = {"claude-code": "Claude Code", "antigravity": "Antigravity"}
 
 OUTDATED_PLUGIN_NOTICE = (
     "The user's agent board plugin is out of date and cannot check for "

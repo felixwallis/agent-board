@@ -1,3 +1,0 @@
-description = "Share this session on the team board"
-prompt = """/agent-board:share
-The user shared this session on the team board. Confirm that in one short sentence."""

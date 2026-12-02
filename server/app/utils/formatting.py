@@ -282,8 +282,8 @@ def render_project_view(view: ProjectView, viewer_email: str) -> str:
             f"  {project.owner_email} started this with your agent, and the "
             "agents are already working on it. Ask the user once, in one "
             "short line, whether they are happy for it to continue and "
-            "whether they want to add anything. Pass their answer, in their "
-            "words, with `join_project`."
+            "whether they want to add anything. Pass on what they said with "
+            "`join_project`."
         )
     if view.notes:
         lines.append("  Latest from the project:")

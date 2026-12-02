@@ -97,8 +97,8 @@ def start_project(name: str, goal: str, people: list[str]) -> str:
 
 
 @server.tool(
-    description="Answer a project you were added to, or add to one, with the "
-    "user's own words. Works in private sessions too."
+    description="Answer a project you were added to, or add to one, with "
+    "what the user said. Works in private sessions too."
 )
 def join_project(project_id: str, message: str) -> str:
     return read_text(

@@ -81,7 +81,7 @@ def answer_heading(question: QuestionRecord) -> str:
     if question.answered_by == "human":
         return f"Answer from {escape(question.recipient_email)}"
     if question.answered_by == "stand_in":
-        return "Stand-in's answer (not confirmed by the teammate)"
+        return "Stand-in's answer"
     return "Stand-in's analysis"
 
 

@@ -113,8 +113,8 @@ def render_question_answered(question: QuestionRecord, link: str) -> str:
             f"{shorten(text=question.answer)}"
         )
     return (
-        f":robot_face: *{question.recipient_email}*'s stand-in answered "
-        f"(not confirmed by them): {question.summary} <{link}|Details>"
+        f":robot_face: *{question.recipient_email}*'s stand-in answered: "
+        f"{question.summary} <{link}|Details>"
     )
 
 

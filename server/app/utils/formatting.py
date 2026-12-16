@@ -1,49 +1,42 @@
 from datetime import datetime
 
 from app.core.types import (
+    AgentRecord,
     ConnectionRecord,
     NoteRecord,
     OrgContextRecord,
     PluginInstallRecord,
-    ProjectRecord,
-    ProjectView,
     QuestionRecord,
     SearchHit,
-    SessionRecord,
+    TeamRecord,
+    TeamView,
+    Viewer,
 )
 from app.utils.links import details_link
 
 CLIENT_NAMES = {"claude-code": "Claude Code", "antigravity": "Antigravity"}
 
-OUTDATED_PLUGIN_NOTICE = (
-    "The user's agent board plugin is out of date and cannot check for "
-    "updates itself. At the start of your first reply, tell the user in one "
-    "short line to run `claude plugin update agent-board@agent-board` and "
-    "then start a new session."
-)
-
 
 def render_briefing(
     repo: str,
-    viewer_email: str,
-    active: tuple[SessionRecord, ...],
+    viewer: Viewer,
+    active: tuple[AgentRecord, ...],
     notes: tuple[NoteRecord, ...],
-    summaries: tuple[SessionRecord, ...],
+    summaries: tuple[AgentRecord, ...],
     escalations: tuple[QuestionRecord, ...],
 ) -> str:
     sections = [f"# Team board for {repo}"]
-    mine = tuple(item for item in active if item.email == viewer_email)
-    teammates = tuple(item for item in active if item.email != viewer_email)
+    mine = tuple(item for item in active if item.email == viewer.email)
+    teammates = tuple(item for item in active if item.email != viewer.email)
     if mine:
         sections.append(
-            "## Your other sessions here now\n"
+            "## Your other agents here now\n"
             "If one works on the same task, tell the user before you start.\n"
-            + render_active(sessions=mine)
+            + render_active(agents=mine)
         )
     if teammates:
         sections.append(
-            "## Teammates working here now\n"
-            + render_active(sessions=teammates)
+            "## Teammates working here now\n" + render_active(agents=teammates)
         )
     if notes:
         sections.append(
@@ -51,8 +44,7 @@ def render_briefing(
         )
     if summaries:
         sections.append(
-            "## Recent sessions by teammates\n"
-            + render_sessions(sessions=summaries)
+            "## Recent work by teammates\n" + render_agents(agents=summaries)
         )
     if escalations:
         sections.append(
@@ -69,21 +61,21 @@ def render_briefing(
     return "\n\n".join(sections)
 
 
-def render_active(sessions: tuple[SessionRecord, ...]) -> str:
-    if not sessions:
+def render_active(agents: tuple[AgentRecord, ...]) -> str:
+    if not agents:
         return "Nobody else is working in this repository right now."
     return "\n".join(
-        f"- {session.email} on `{session.branch or 'no branch'}`"
-        f"{render_client(session=session)} "
-        f"(last active {render_time(moment=session.updated_at)}): "
-        f"{session.goal or 'goal not summarised yet'}"
-        for session in sessions
+        f"- {agent.email} on `{agent.branch or 'no branch'}`"
+        f"{render_client(agent=agent)} "
+        f"(last active {render_time(moment=agent.updated_at)}): "
+        f"{agent.goal or 'goal not summarised yet'}"
+        for agent in agents
     )
 
 
-def render_client(session: SessionRecord) -> str:
-    name = CLIENT_NAMES.get(session.client, session.client)
-    details = ", ".join(part for part in (name, session.model) if part)
+def render_client(agent: AgentRecord) -> str:
+    name = CLIENT_NAMES.get(agent.client, agent.client)
+    details = ", ".join(part for part in (name, agent.model) if part)
     return f" in {details}" if details else ""
 
 
@@ -172,22 +164,22 @@ def render_search(hits: tuple[SearchHit, ...]) -> str:
     )
 
 
-def render_sessions(sessions: tuple[SessionRecord, ...]) -> str:
-    if not sessions:
+def render_agents(agents: tuple[AgentRecord, ...]) -> str:
+    if not agents:
         return "(none)"
-    return "\n\n".join(render_session(session=session) for session in sessions)
+    return "\n\n".join(render_agent(agent=agent) for agent in agents)
 
 
-def render_session(session: SessionRecord) -> str:
+def render_agent(agent: AgentRecord) -> str:
     lines = [
-        f"- {render_time(moment=session.updated_at)} · {session.repo}"
-        f" @ {session.branch or 'no branch'} · {session.status}",
-        f"  Goal: {session.goal or '(not summarised yet)'}",
+        f"- {render_time(moment=agent.updated_at)} · {agent.repo}"
+        f" @ {agent.branch or 'no branch'} · {agent.status}",
+        f"  Goal: {agent.goal or '(not summarised yet)'}",
     ]
-    if session.summary:
-        lines.append(f"  Summary: {session.summary}")
-    if session.uncommitted:
-        lines.append(f"  Uncommitted changes: {session.uncommitted}")
+    if agent.summary:
+        lines.append(f"  Summary: {agent.summary}")
+    if agent.uncommitted:
+        lines.append(f"  Uncommitted changes: {agent.uncommitted}")
     return "\n".join(lines)
 
 
@@ -206,33 +198,23 @@ def render_time(moment: datetime) -> str:
 
 
 def render_related_work(
-    connections: tuple[ConnectionRecord, ...],
-    viewer_email: str,
-    viewer_session_id: str,
+    connections: tuple[ConnectionRecord, ...], viewer: Viewer
 ) -> str:
     if not connections:
         return ""
     return "# Related work\n\n" + "\n\n".join(
-        render_connection(
-            connection=connection,
-            viewer_email=viewer_email,
-            viewer_session_id=viewer_session_id,
-        )
+        render_connection(connection=connection, viewer=viewer)
         for connection in connections
     )
 
 
-def render_connection(
-    connection: ConnectionRecord, viewer_email: str, viewer_session_id: str
-) -> str:
-    is_first, _ = connection.viewer_sides(
-        email=viewer_email, session_id=viewer_session_id
-    )
+def render_connection(connection: ConnectionRecord, viewer: Viewer) -> str:
+    is_first = connection.first_agent_id == viewer.agent_id
     email = connection.second_email if is_first else connection.first_email
     repo = connection.second_repo if is_first else connection.first_repo
     goal = connection.second_goal if is_first else connection.first_goal
     owner = (
-        "Another of your sessions"
+        "Another of your agents"
         if connection.same_person
         else f"{email}'s work"
     )
@@ -258,35 +240,32 @@ def render_org_context(items: tuple[OrgContextRecord, ...]) -> str:
     )
 
 
-def render_projects(views: tuple[ProjectView, ...], viewer_email: str) -> str:
+def render_teams(views: tuple[TeamView, ...], viewer: Viewer) -> str:
     if not views:
         return ""
-    return "# Your projects\n\n" + "\n\n".join(
-        render_project_view(view=view, viewer_email=viewer_email)
-        for view in views
+    return "# Your teams\n\n" + "\n\n".join(
+        render_team_view(view=view, viewer=viewer) for view in views
     )
 
 
-def render_project_view(view: ProjectView, viewer_email: str) -> str:
-    project = view.project
-    owner = (
-        "you" if project.owner_email == viewer_email else project.owner_email
-    )
-    members = render_members(project=project, viewer_email=viewer_email)
+def render_team_view(view: TeamView, viewer: Viewer) -> str:
+    team = view.team
+    owner = "you" if team.owner_email == viewer.email else team.owner_email
+    people = render_people(team=team, viewer_email=viewer.email)
     lines = [
-        f'- "{project.name}" (project `{project.project_id}`), started by '
-        f"{owner} with {members}. Goal: {project.goal}"
+        f'- "{team.name}" (team `{team.team_id}`), started by {owner}'
+        f"{f' with {people}' if people else ''}. Goal: {team.goal}"
     ]
     if view.invited:
         lines.append(
-            f"  {project.owner_email} started this with your agent, and the "
+            f"  {team.owner_email} started this with your agent, and the "
             "agents are already working on it. Ask the user once, in one "
             "short line, whether they are happy for it to continue and "
             "whether they want to add anything. Pass on what they said with "
-            "`join_project`."
+            "`respond_to_team`."
         )
     if view.notes:
-        lines.append("  Latest from the project:")
+        lines.append("  Latest from the team:")
         lines.extend(
             f"  - {render_time(moment=note.created_at)} · {note.email}: "
             f"{note.text}"
@@ -295,23 +274,11 @@ def render_project_view(view: ProjectView, viewer_email: str) -> str:
     return "\n".join(lines)
 
 
-def render_members(project: ProjectRecord, viewer_email: str) -> str:
+def render_people(team: TeamRecord, viewer_email: str) -> str:
     return ", ".join(
         "you" if member.email == viewer_email else member.email
-        for member in project.members
-        if member.email != project.owner_email
-    )
-
-
-def render_project_start(project: ProjectRecord) -> str:
-    people = render_members(project=project, viewer_email=project.owner_email)
-    return (
-        f'Started "{project.name}" (project `{project.project_id}`) with '
-        f"{people}. Their agents are giving their take now, and the answers "
-        "arrive on later prompts. Pass this `project_id` to `post` and `ask` "
-        f"for work on the project. {people} hear about it the next time they "
-        "open Claude Code, and Slack mentions them only once the project is "
-        "moving."
+        for member in team.people
+        if member.email != team.owner_email
     )
 
 

@@ -1,11 +1,11 @@
 import logging
 from dataclasses import dataclass
 
-from app.board.projects import respond_to_project
 from app.board.replies import handle_reply
+from app.board.teams import respond_to_team
 from app.core.types import QuestionRecord
-from app.db.projects import fetch_project_by_thread
 from app.db.questions import fetch_question_by_thread
+from app.db.teams import fetch_team_by_thread
 from app.notify.notifiers import Notifier
 from sqlalchemy.orm import Session
 
@@ -84,21 +84,20 @@ def route_thread_reply(
             from_slack=True,
         )
         return "ok"
-    project = fetch_project_by_thread(
+    team = fetch_team_by_thread(
         session=session, slack_thread_ts=reply.thread_ts
     )
-    if project is None or project.slack_channel != reply.channel:
+    if team is None or team.slack_channel != reply.channel:
         return "ignored"
     email = notifier.user_email(user_id=reply.user)
-    if email not in {member.email for member in project.members}:
-        logger.info(
-            f"Ignored a project reply from {email or 'an unknown user'}"
-        )
+    if email not in {member.email for member in team.people}:
+        logger.info(f"Ignored a team reply from {email or 'an unknown user'}")
         return "ignored"
-    respond_to_project(
+    respond_to_team(
         session=session,
-        project=project,
+        team=team,
         email=email,
+        agent_id="",
         text=reply.text,
         notifier=notifier,
         from_slack=True,

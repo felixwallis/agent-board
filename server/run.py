@@ -18,13 +18,13 @@ from app.core.config import (
     ENVIRONMENT,
     GITHUB_TOKEN,
     NOTIFIER,
+    PERSON_AUDIENCES,
     SERVICE_URL,
     SLACK_BOT_TOKEN,
     SLACK_MIRROR_CHANNEL,
     TASK_DISPATCH_DEADLINE_SECONDS,
     TASKS_QUEUE,
     TASKS_SERVICE_ACCOUNT,
-    TEAMMATE_AUDIENCES,
     TOKEN_CACHE_SIZE,
 )
 from app.core.dependencies import get_plugin_version
@@ -33,15 +33,15 @@ from app.core.types import BoardException
 from app.db.migrations import apply_migrations
 from app.db.tables import Base
 from app.endpoints import (
+    agents,
     board,
     health,
     keys,
     pages,
-    projects,
     questions,
-    sessions,
     slack,
     tasks,
+    teams,
 )
 from app.notify.notifiers import LogNotifier, Notifier, SlackNotifier
 from app.notify.slack_client import SlackClient
@@ -58,8 +58,8 @@ logger = logging.getLogger(__name__)
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     setup_logging(use_json=ENVIRONMENT != "local")
     engine = create_engine(DB_URL, pool_pre_ping=True, pool_recycle=300)
-    Base.metadata.create_all(engine)
     apply_migrations(engine=engine)
+    Base.metadata.create_all(engine)
     notifier = build_notifier()
     answering_context = AnsweringContext(
         engine=engine, notifier=notifier, github_token=GITHUB_TOKEN
@@ -76,8 +76,8 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         answering_context=answering_context,
         summary_context=summary_context,
     )
-    _app.state.teammate_verifier = GoogleTokenVerifier(
-        audience=TEAMMATE_AUDIENCES, cache_size=TOKEN_CACHE_SIZE
+    _app.state.person_verifier = GoogleTokenVerifier(
+        audience=PERSON_AUDIENCES, cache_size=TOKEN_CACHE_SIZE
     )
     _app.state.task_verifier = GoogleTokenVerifier(
         audience=SERVICE_URL, cache_size=TOKEN_CACHE_SIZE
@@ -122,11 +122,11 @@ def build_dispatcher(
 app = FastAPI(lifespan=lifespan)
 
 for router in (
-    sessions.router,
+    agents.router,
     board.router,
     questions.router,
     keys.router,
-    projects.router,
+    teams.router,
 ):
     app.include_router(
         router, prefix="/api", dependencies=[Depends(get_plugin_version)]

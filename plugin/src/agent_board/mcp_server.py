@@ -9,32 +9,33 @@ from agent_board.core.api import (
     post_to_board,
     read_text,
 )
-from agent_board.core.privacy import sharing_is_off
+from agent_board.core.privacy import mark_shared, sharing_is_off
 from agent_board.core.repository import RepositoryState, read_repository_state
-from agent_board.core.settings import SESSION_ID
+from agent_board.core.settings import AGENT_ID
 from agent_board.guidance import GUIDANCE
 
 server = MCPServer(name="agent-board", instructions=GUIDANCE)
 
 
 @server.tool(
-    description="Post a short note to the team board. Set `project_id` to "
-    "post it to one of your projects."
+    description="Post a short note to the team board. Set `team_id` to post "
+    "it to one of your teams."
 )
-def post(text: str, project_id: str = "") -> str:
+def post(text: str, team_id: str = "") -> str:
     refuse_when_paused()
     state = current_repository()
     body: dict[str, JsonValue] = {
+        "agent_id": require_agent_id(),
         "repo": state.repo,
         "branch": state.branch,
         "text": text,
     }
-    if project_id:
-        body["project_id"] = project_id
+    if team_id:
+        body["team_id"] = team_id
     return read_text(body=post_to_board(path="/api/notes", body=body))
 
 
-@server.tool(description="Search teammates' notes and session summaries.")
+@server.tool(description="Search teammates' notes and agents' summaries.")
 def search_board(query: str, this_repository_only: bool = False) -> str:
     repo = current_repository().repo if this_repository_only else ""
     return read_text(
@@ -46,19 +47,19 @@ def search_board(query: str, this_repository_only: bool = False) -> str:
 
 @server.tool(
     description="Ask a teammate's agent a question. Leave `to` empty to ask "
-    "whoever worked in this repository most recently. Set `project_id` when "
-    "the question is about one of your projects."
+    "whoever worked in this repository most recently. Set `team_id` when the "
+    "question is about one of your teams."
 )
-def ask(question: str, to: str = "", project_id: str = "") -> str:
+def ask(question: str, to: str = "", team_id: str = "") -> str:
     refuse_when_paused()
     request: dict[str, JsonValue] = {
+        "agent_id": require_agent_id(),
         "repo": current_repository().repo,
         "text": question,
         "recipient_email": to,
-        "session_id": SESSION_ID,
     }
-    if project_id:
-        request["project_id"] = project_id
+    if team_id:
+        request["team_id"] = team_id
     body = post_to_board(path="/api/questions", body=request)
     return (
         f"Asked {body.get('recipient_email')} (question "
@@ -76,36 +77,137 @@ def reply(question_id: str, message: str) -> str:
 
 
 @server.tool(
-    description="Start a project with teammates, given their work emails. "
-    "Their agents join straight away and give their take. The teammates hear "
-    "about it later and say whether they are happy for it to continue."
+    description="Start a team for a big task, and make this session its lead. "
+    "Workers then work through the team's task queue. Add teammates by work "
+    "email in `people` to bring their agents in: they give their take "
+    "straight away, and the teammates hear about it later."
 )
-def start_project(name: str, goal: str, people: list[str]) -> str:
+def start_team(name: str, goal: str, people: list[str] | None = None) -> str:
     refuse_when_paused()
-    return read_text(
+    agent_id = require_agent_id()
+    state = current_repository()
+    text = read_text(
         body=post_to_board(
-            path="/api/projects",
+            path="/api/teams",
             body={
-                "repo": current_repository().repo,
+                "agent_id": agent_id,
+                "repo": state.repo,
+                "branch": state.branch,
                 "name": name,
                 "goal": goal,
-                "people": people,
-                "session_id": SESSION_ID,
+                "people": people or [],
+            },
+        )
+    )
+    mark_shared(session_id=agent_id)
+    return text
+
+
+@server.tool(
+    description="Join a team as a worker, or as a lead with `role` set to "
+    "`lead`. This shares the session on the team board."
+)
+def join_team(team_id: str, role: str = "worker") -> str:
+    refuse_when_paused()
+    agent_id = require_agent_id()
+    state = current_repository()
+    text = read_text(
+        body=post_to_board(
+            path=f"/api/teams/{team_id}/agents",
+            body={
+                "agent_id": agent_id,
+                "repo": state.repo,
+                "branch": state.branch,
+                "role": role,
+            },
+        )
+    )
+    mark_shared(session_id=agent_id)
+    return text
+
+
+@server.tool(
+    description="Answer a team you were added to, or add to one, with what "
+    "the user said. Works in private sessions too."
+)
+def respond_to_team(team_id: str, message: str) -> str:
+    return read_text(
+        body=post_to_board(
+            path=f"/api/teams/{team_id}/respond",
+            body={"text": message, "agent_id": AGENT_ID},
+        )
+    )
+
+
+@server.tool(
+    description="Add tasks to a team's queue. Each task is one string: the "
+    "first line is its title, and the rest is the detail a worker needs."
+)
+def add_tasks(team_id: str, tasks: list[str]) -> str:
+    return read_text(
+        body=post_to_board(
+            path=f"/api/teams/{team_id}/tasks",
+            body={
+                "agent_id": require_agent_id(),
+                "tasks": [split_task(text=task) for task in tasks],
             },
         )
     )
 
 
 @server.tool(
-    description="Answer a project you were added to, or add to one, with "
-    "what the user said. Works in private sessions too."
+    description="Take the next open task from a team's queue. Workers only. "
+    "If you already hold a task, this returns it."
 )
-def join_project(project_id: str, message: str) -> str:
+def take_task(team_id: str) -> str:
     return read_text(
         body=post_to_board(
-            path=f"/api/projects/{project_id}/respond", body={"text": message}
+            path=f"/api/teams/{team_id}/tasks/take",
+            body={"agent_id": require_agent_id()},
         )
     )
+
+
+@server.tool(
+    description="Report a task you took. Give the result: what you changed "
+    "and what the next worker should know. Set `blocked` when it needs a "
+    "person's decision or you could not finish it."
+)
+def finish_task(
+    team_id: str, task_id: str, result: str, blocked: bool = False
+) -> str:
+    return read_text(
+        body=post_to_board(
+            path=f"/api/teams/{team_id}/tasks/{task_id}/finish",
+            body={
+                "agent_id": require_agent_id(),
+                "result": result,
+                "blocked": blocked,
+            },
+        )
+    )
+
+
+@server.tool(description="Show a team's agents, tasks and progress.")
+def team_status(team_id: str) -> str:
+    return read_text(
+        body=get_from_board(path=f"/api/teams/{team_id}", params={})
+    )
+
+
+def split_task(text: str) -> dict[str, str]:
+    title, _, detail = text.strip().partition("\n")
+    if not title.strip():
+        raise BoardClientException(message="A task needs a title line.")
+    return {"title": title.strip()[:200], "detail": detail.strip()}
+
+
+def require_agent_id() -> str:
+    if not AGENT_ID:
+        raise BoardClientException(
+            message="The client did not give the board this session's id."
+        )
+    return AGENT_ID
 
 
 def current_repository() -> RepositoryState:

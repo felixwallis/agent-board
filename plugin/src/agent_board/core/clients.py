@@ -22,6 +22,7 @@ class HookOutput:
     event_name: str
     text: str
     notice: str = ""
+    block: bool = False
 
 
 def read_hook_input(text: str, client: str) -> HookInput:
@@ -80,6 +81,8 @@ def render_hook_output(client: str, output: HookOutput | None) -> str:
 
 
 def render_claude_output(output: HookOutput) -> dict[str, object]:
+    if output.block:
+        return {"decision": "block", "reason": output.text}
     rendered: dict[str, object] = {
         "hookSpecificOutput": {
             "hookEventName": output.event_name,

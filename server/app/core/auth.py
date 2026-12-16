@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Annotated
 
 from app.core.config import ALLOWED_DOMAIN, KEY_SECRET, TASKS_SERVICE_ACCOUNT
-from app.core.types import BoardException, Teammate
+from app.core.types import BoardException, Person
 from app.utils.keys import KEY_PREFIX, read_key_email
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -65,24 +65,22 @@ def parse_identity(claims: Mapping[str, object]) -> GoogleIdentity:
     )
 
 
-def verify_teammate(
+def verify_person(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
-) -> Teammate:
+) -> Person:
     if credentials.credentials.startswith(KEY_PREFIX):
-        return Teammate(
+        return Person(
             email=read_key_email(key=credentials.credentials, secret=KEY_SECRET)
         )
-    return verify_google_teammate(request=request, credentials=credentials)
+    return verify_google_person(request=request, credentials=credentials)
 
 
-def verify_google_teammate(
+def verify_google_person(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)],
-) -> Teammate:
-    identity = request.app.state.teammate_verifier.verify(
-        credentials.credentials
-    )
+) -> Person:
+    identity = request.app.state.person_verifier.verify(credentials.credentials)
     if not identity.email_verified:
         raise BoardException(
             message="The Google account email is not verified",
@@ -94,7 +92,7 @@ def verify_google_teammate(
             "can use this board",
             status_code=403,
         )
-    return Teammate(email=identity.email)
+    return Person(email=identity.email)
 
 
 def verify_task_caller(

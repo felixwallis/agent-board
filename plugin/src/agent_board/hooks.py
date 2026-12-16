@@ -21,7 +21,11 @@ from agent_board.core.privacy import (
 )
 from agent_board.core.repository import RepositoryState, read_repository_state
 from agent_board.core.settings import (
+    ANTIGRAVITY,
     CLAUDE_CODE,
+    PARENT_AGENT_ID,
+    TEAM_ID,
+    TEAM_ROLE,
     TRANSCRIPT_TAIL_MAX_CHARACTERS,
 )
 from agent_board.core.transcript import read_transcript_tail
@@ -87,13 +91,16 @@ def build_session_start(hook_input: HookInput) -> tuple[str, str]:
     state = read_repository_state(directory=hook_input.cwd)
     if is_shared(session_id=hook_input.session_id, directory=hook_input.cwd):
         body = post_to_board(
-            path="/api/sessions/start",
-            body=session_place(hook_input=hook_input, state=state),
+            path="/api/agents/start",
+            body={
+                **agent_place(hook_input=hook_input, state=state),
+                **team_place(),
+            },
         )
         return f"{GUIDANCE}\n\n{read_text(body=body)}", ""
     body = get_from_board(
         path="/api/briefing",
-        params={"repo": state.repo, "session_id": hook_input.session_id},
+        params={"repo": state.repo, "agent_id": hook_input.session_id},
     )
     return (
         f"{GUIDANCE}\n\n{SHARING_NUDGE}\n\n{read_text(body=body)}",
@@ -126,15 +133,15 @@ def on_user_prompt_submit(hook_input: HookInput) -> HookOutput | None:
     if command in PRIVATE_COMMANDS:
         mark_private(session_id=hook_input.session_id)
         post_to_board(
-            path="/api/sessions/forget",
-            body={"session_id": hook_input.session_id},
+            path="/api/agents/forget",
+            body={"agent_id": hook_input.session_id},
         )
         return HookOutput(event_name="UserPromptSubmit", text=PRIVATE_NOTICE)
     if command in SHARE_COMMANDS:
         mark_shared(session_id=hook_input.session_id)
         post_to_board(
-            path="/api/sessions/start",
-            body=session_place(
+            path="/api/agents/start",
+            body=agent_place(
                 hook_input=hook_input,
                 state=read_repository_state(directory=hook_input.cwd),
             ),
@@ -142,7 +149,7 @@ def on_user_prompt_submit(hook_input: HookInput) -> HookOutput | None:
         return HookOutput(event_name="UserPromptSubmit", text=SHARED_NOTICE)
     text = read_text(
         body=get_from_board(
-            path="/api/inbox", params={"session_id": hook_input.session_id}
+            path="/api/inbox", params={"agent_id": hook_input.session_id}
         )
     )
     if not text:
@@ -150,16 +157,16 @@ def on_user_prompt_submit(hook_input: HookInput) -> HookOutput | None:
     return HookOutput(event_name="UserPromptSubmit", text=text)
 
 
-def on_stop(hook_input: HookInput) -> None:
+def on_stop(hook_input: HookInput) -> HookOutput | None:
     if not is_shared(
         session_id=hook_input.session_id, directory=hook_input.cwd
     ):
-        return
+        return None
     state = read_repository_state(directory=hook_input.cwd)
-    post_to_board(
-        path="/api/sessions/turn",
+    body = post_to_board(
+        path="/api/agents/turn",
         body={
-            **session_place(hook_input=hook_input, state=state),
+            **agent_place(hook_input=hook_input, state=state),
             "head_commit": state.head_commit,
             "uncommitted": state.uncommitted,
             "transcript_tail": read_transcript_tail(
@@ -169,6 +176,10 @@ def on_stop(hook_input: HookInput) -> None:
             ),
         },
     )
+    next_step = read_text(body=body)
+    if not next_step or hook_input.client == ANTIGRAVITY:
+        return None
+    return HookOutput(event_name="Stop", text=next_step, block=True)
 
 
 def on_session_end(hook_input: HookInput) -> None:
@@ -178,18 +189,28 @@ def on_session_end(hook_input: HookInput) -> None:
         return
     state = read_repository_state(directory=hook_input.cwd)
     post_to_board(
-        path="/api/sessions/end",
-        body=session_place(hook_input=hook_input, state=state),
+        path="/api/agents/end",
+        body=agent_place(hook_input=hook_input, state=state),
     )
 
 
-def session_place(
+def agent_place(
     hook_input: HookInput, state: RepositoryState
 ) -> dict[str, JsonValue]:
     return {
-        "session_id": hook_input.session_id,
+        "agent_id": hook_input.session_id,
         "repo": state.repo,
         "branch": state.branch,
         "client": hook_input.client,
         "model": hook_input.model,
+    }
+
+
+def team_place() -> dict[str, JsonValue]:
+    if not TEAM_ID:
+        return {}
+    return {
+        "team_id": TEAM_ID,
+        "role": TEAM_ROLE,
+        "parent_agent_id": PARENT_AGENT_ID,
     }

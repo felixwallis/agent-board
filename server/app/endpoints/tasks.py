@@ -3,8 +3,8 @@ from uuid import UUID
 
 from app.answering.answer import AnsweringContext, answer_question
 from app.answering.connections import scan_org
-from app.answering.summarize import SummaryContext, summarize_session
-from app.board.reminders import send_due_reminders, send_project_nudges
+from app.answering.summarize import SummaryContext, summarize_agent
+from app.board.reminders import send_due_reminders, send_team_nudges
 from app.core.auth import verify_task_caller
 from app.core.dependencies import (
     get_answering_context,
@@ -28,12 +28,12 @@ def answer(
     return {"status": "ok"}
 
 
-@router.post("/summarize/{session_id}")
+@router.post("/summarize/{agent_id}")
 def summarize(
-    session_id: str,
+    agent_id: str,
     context: Annotated[SummaryContext, Depends(get_summary_context)],
 ) -> dict[str, str]:
-    summarize_session(session_id=session_id, context=context)
+    summarize_agent(agent_id=agent_id, context=context)
     return {"status": "ok"}
 
 
@@ -44,19 +44,17 @@ def sweep(
 ) -> dict[str, int]:
     return {
         "reminders": send_due_reminders(session=session, notifier=notifier),
-        "project_nudges": send_project_nudges(
-            session=session, notifier=notifier
-        ),
+        "team_nudges": send_team_nudges(session=session, notifier=notifier),
     }
 
 
-@router.post("/scan/{session_id}")
+@router.post("/scan/{agent_id}")
 def scan(
-    session_id: str,
+    agent_id: str,
     context: Annotated[SummaryContext, Depends(get_summary_context)],
 ) -> dict[str, str]:
     scan_org(
-        session_id=session_id,
+        agent_id=agent_id,
         engine=context.engine,
         client=context.anthropic_client,
         notifier=context.notifier,

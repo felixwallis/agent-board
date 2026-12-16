@@ -5,14 +5,17 @@ from typing import Protocol
 import httpx
 from app.core.config import REMINDER_DELAY_MINUTES
 from app.core.types import (
+    AgentRecord,
     BoardException,
     FoundConnection,
-    ProjectNudge,
-    ProjectRecord,
     QuestionRecord,
-    SessionRecord,
+    TaskCounts,
+    TaskRecord,
+    TeamNudge,
+    TeamRecord,
 )
 from app.notify.slack_client import SlackClient
+from app.utils.team_formatting import render_counts
 
 logger = logging.getLogger(__name__)
 
@@ -150,7 +153,7 @@ def render_note(email: str, repo: str, text: str) -> str:
 
 
 def render_new_connection(
-    source: SessionRecord, other: SessionRecord, connection: FoundConnection
+    source: AgentRecord, other: AgentRecord, connection: FoundConnection
 ) -> str:
     if connection.kind == "conflict":
         return (
@@ -164,25 +167,55 @@ def render_new_connection(
     )
 
 
-def render_project_started(project: ProjectRecord) -> str:
+def render_team_started(team: TeamRecord) -> str:
     people = ", ".join(
         f"*{member.email}*"
-        for member in project.members
-        if member.email != project.owner_email
+        for member in team.people
+        if member.email != team.owner_email
     )
+    if not people:
+        return (
+            f":rocket: *{team.owner_email}* started the team *{team.name}*: "
+            f"{shorten(text=team.goal)}\n"
+            "Blocked tasks, progress and the final digest appear in this "
+            "thread."
+        )
     return (
-        f":rocket: *{project.owner_email}* started *{project.name}* with "
-        f"{people}'s agents: {shorten(text=project.goal)}\n"
+        f":rocket: *{team.owner_email}* started the team *{team.name}* with "
+        f"{people}'s agents: {shorten(text=team.goal)}\n"
         "The agents work on it in this thread. People are mentioned only "
         "once it is moving."
     )
 
 
-def render_project_nudge(nudge: ProjectNudge) -> str:
+def render_team_nudge(nudge: TeamNudge) -> str:
     return (
-        f"*{nudge.project.owner_email}* started *{nudge.project.name}* with "
+        f"*{nudge.team.owner_email}* started *{nudge.team.name}* with "
         f"your agent, and it has {nudge.activity} updates so far. Happy for "
         "it to continue? Reply in this thread, or in Claude Code."
+    )
+
+
+def render_task_blocked(task: TaskRecord) -> str:
+    return (
+        f":no_entry: A worker of *{task.claimed_by_email}* is blocked on "
+        f"*{shorten(text=task.title, limit=120)}*: "
+        f"{shorten(text=task.result)}"
+    )
+
+
+def render_team_progress(team: TeamRecord, counts: TaskCounts) -> str:
+    progress = render_counts(counts=counts)
+    return f":hourglass_flowing_sand: *{team.name}*: {progress}"
+
+
+def render_team_digest(team: TeamRecord, counts: TaskCounts) -> str:
+    blocked = (
+        " The blocked tasks above need a decision." if counts.blocked else ""
+    )
+    return (
+        f":checkered_flag: *{team.name}* finished its queue: "
+        f"{counts.done} done, {counts.blocked} blocked.{blocked}"
     )
 
 

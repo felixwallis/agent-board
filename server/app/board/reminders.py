@@ -2,17 +2,17 @@ import logging
 from datetime import datetime, timedelta
 
 from app.core.config import (
-    PROJECT_NUDGE_ACTIVITY,
-    PROJECT_NUDGE_AFTER_HOURS,
     REMINDER_DELAY_MINUTES,
+    TEAM_NUDGE_ACTIVITY,
+    TEAM_NUDGE_AFTER_HOURS,
 )
-from app.db.projects import fetch_due_project_nudges
 from app.db.questions import fetch_due_reminders
+from app.db.teams import fetch_due_team_nudges
 from app.notify.notifiers import (
     Notifier,
     SlackThread,
-    render_project_nudge,
     render_reminder,
+    render_team_nudge,
 )
 from app.utils.links import details_link
 from sqlalchemy.orm import Session
@@ -42,21 +42,21 @@ def send_due_reminders(session: Session, notifier: Notifier) -> int:
     return len(due)
 
 
-def send_project_nudges(session: Session, notifier: Notifier) -> int:
-    due = fetch_due_project_nudges(
+def send_team_nudges(session: Session, notifier: Notifier) -> int:
+    due = fetch_due_team_nudges(
         session=session,
         created_before=datetime.now().astimezone()
-        - timedelta(hours=PROJECT_NUDGE_AFTER_HOURS),
-        activity_threshold=PROJECT_NUDGE_ACTIVITY,
+        - timedelta(hours=TEAM_NUDGE_AFTER_HOURS),
+        activity_threshold=TEAM_NUDGE_ACTIVITY,
     )
     for nudge in due:
         notifier.reply_in_thread(
             thread=SlackThread(
-                channel=nudge.project.slack_channel,
-                thread_ts=nudge.project.slack_thread_ts,
+                channel=nudge.team.slack_channel,
+                thread_ts=nudge.team.slack_thread_ts,
             ),
-            text=render_project_nudge(nudge=nudge),
+            text=render_team_nudge(nudge=nudge),
             mention_email=nudge.email,
         )
-    logger.info(f"Sent {len(due)} project nudges")
+    logger.info(f"Sent {len(due)} team nudges")
     return len(due)

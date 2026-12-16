@@ -6,27 +6,23 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
-def fetch_delivered_note_ids(session: Session, session_id: str) -> set[UUID]:
+def fetch_delivered_note_ids(session: Session, agent_id: str) -> set[UUID]:
     return set(
         session.scalars(
-            select(OrgContext.note_id).where(
-                OrgContext.session_id == session_id
-            )
+            select(OrgContext.note_id).where(OrgContext.agent_id == agent_id)
         )
     )
 
 
 def save_org_context(
     session: Session,
-    session_id: str,
-    email: str,
+    agent_id: str,
     found: tuple[FoundContext, ...],
 ) -> None:
     for item in found:
         session.add(
             OrgContext(
-                session_id=session_id,
-                email=email,
+                agent_id=agent_id,
                 note_id=item.note_id,
                 why=item.why,
             )
@@ -35,12 +31,12 @@ def save_org_context(
 
 
 def fetch_and_mark_org_context(
-    session: Session, email: str
+    session: Session, agent_id: str
 ) -> tuple[OrgContextRecord, ...]:
     rows = session.execute(
         select(OrgContext, Notes)
         .join(Notes, Notes.note_id == OrgContext.note_id)
-        .where(OrgContext.email == email)
+        .where(OrgContext.agent_id == agent_id)
         .where(OrgContext.seen.is_(False))
         .order_by(OrgContext.created_at)
     ).all()

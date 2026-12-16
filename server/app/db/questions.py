@@ -7,10 +7,14 @@ from app.core.types import (
     QuestionRecord,
     StandInAnswer,
     ThreadMessage,
+    Viewer,
 )
-from app.db.tables import QuestionMessages, Questions, Sessions
-from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session
+from app.db.tables import Agents, QuestionMessages, Questions
+from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy.orm import Session, aliased
+
+asker = aliased(Agents)
+parent = aliased(Agents)
 
 
 def save_question(
@@ -21,12 +25,12 @@ def save_question(
 ) -> QuestionRecord:
     row = Questions(
         asker_email=asker_email,
-        asker_session_id=request.session_id,
+        asker_agent_id=request.agent_id,
         recipient_email=recipient_email,
         repo=request.repo,
         text=request.text,
         blocking=request.blocking,
-        project_id=request.project_id,
+        team_id=request.team_id,
         status="pending",
         sources=[],
     )
@@ -152,34 +156,29 @@ def fetch_question_row(session: Session, question_id: UUID) -> Questions:
 
 
 def fetch_and_mark_inbox(
-    session: Session, email: str, session_id: str, active_since: datetime
+    session: Session, viewer: Viewer, active_since: datetime
 ) -> tuple[tuple[QuestionRecord, ...], tuple[QuestionRecord, ...]]:
-    live_sessions = (
-        select(Sessions.session_id)
-        .where(Sessions.email == email)
-        .where(Sessions.status == "active")
-        .where(Sessions.updated_at >= active_since)
-    )
     answers_for_me = session.scalars(
         select(Questions)
-        .where(Questions.asker_email == email)
+        .outerjoin(asker, asker.agent_id == Questions.asker_agent_id)
+        .outerjoin(parent, parent.agent_id == asker.parent_agent_id)
+        .where(Questions.asker_email == viewer.email)
         .where(Questions.status == "answered")
         .where(Questions.asker_seen.is_(False))
-        .where(
-            or_(
-                Questions.asker_session_id.in_(("", session_id)),
-                Questions.asker_session_id.not_in(live_sessions),
-            )
-        )
+        .where(answer_reaches(viewer=viewer, active_since=active_since))
         .order_by(Questions.created_at)
     ).all()
-    sent_to_me = session.scalars(
-        select(Questions)
-        .where(Questions.recipient_email == email)
-        .where(Questions.status != "pending")
-        .where(Questions.recipient_seen.is_(False))
-        .order_by(Questions.created_at)
-    ).all()
+    sent_to_me = (
+        ()
+        if viewer.is_worker
+        else session.scalars(
+            select(Questions)
+            .where(Questions.recipient_email == viewer.email)
+            .where(Questions.status != "pending")
+            .where(Questions.recipient_seen.is_(False))
+            .order_by(Questions.created_at)
+        ).all()
+    )
     for row in answers_for_me:
         row.asker_seen = True
     for row in sent_to_me:
@@ -190,6 +189,26 @@ def fetch_and_mark_inbox(
     )
     session.commit()
     return records
+
+
+def answer_reaches(
+    viewer: Viewer, active_since: datetime
+) -> ColumnElement[bool]:
+    asker_ended = or_(
+        asker.agent_id.is_(None),
+        asker.status != "active",
+        asker.updated_at < active_since,
+    )
+    parent_ended = or_(
+        parent.agent_id.is_(None),
+        parent.status != "active",
+        parent.updated_at < active_since,
+    )
+    own = Questions.asker_agent_id == viewer.agent_id
+    to_parent = and_(asker_ended, asker.parent_agent_id == viewer.agent_id)
+    if viewer.is_worker:
+        return or_(own, to_parent)
+    return or_(own, to_parent, and_(asker_ended, parent_ended))
 
 
 def fetch_open_escalations(
@@ -208,6 +227,7 @@ def to_question_record(row: Questions) -> QuestionRecord:
     return QuestionRecord(
         question_id=row.question_id,
         asker_email=row.asker_email,
+        asker_agent_id=row.asker_agent_id,
         recipient_email=row.recipient_email,
         repo=row.repo,
         text=row.text,
@@ -224,5 +244,5 @@ def to_question_record(row: Questions) -> QuestionRecord:
             ThreadMessage(author_email=message.author_email, text=message.text)
             for message in row.messages
         ),
-        project_id=row.project_id,
+        team_id=row.team_id,
     )

@@ -7,12 +7,15 @@ from agent_board.core.settings import (
     SHARE_EVERY_SESSION,
     SHARED_FOLDER_MARKER,
     SHARED_SESSIONS_DIRECTORY,
+    TEAM_ID,
 )
 
 
 def is_shared(session_id: str, directory: Path) -> bool:
     if sharing_is_off(directory=directory):
         return False
+    if TEAM_ID:
+        return True
     if marker(
         folder=PRIVATE_SESSIONS_DIRECTORY, session_id=session_id
     ).exists():

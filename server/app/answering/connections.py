@@ -12,14 +12,14 @@ from app.core.config import (
     SOURCE_NOTE_LIMIT,
 )
 from app.core.types import CandidateWork, ScanInput, ScanResult
-from app.db.connections import fetch_connection_kinds, save_connections
-from app.db.notes import fetch_org_notes, fetch_teammate_notes
-from app.db.org_context import fetch_delivered_note_ids, save_org_context
-from app.db.sessions import (
+from app.db.agents import (
+    fetch_agent_row,
     fetch_connection_candidates,
-    fetch_session_row,
-    to_session_record,
+    to_agent_record,
 )
+from app.db.connections import fetch_connection_kinds, save_connections
+from app.db.notes import fetch_org_notes, fetch_person_notes
+from app.db.org_context import fetch_delivered_note_ids, save_org_context
 from app.models.connections import OrgScanModel
 from app.notify.notifiers import Notifier, render_new_connection
 from sqlalchemy import Engine
@@ -29,30 +29,31 @@ logger = logging.getLogger(__name__)
 
 
 def scan_org(
-    session_id: str,
+    agent_id: str,
     engine: Engine,
     client: anthropic.Anthropic,
     notifier: Notifier,
 ) -> None:
     with Session(engine) as session:
-        scan = load_scan_input(session=session, session_id=session_id)
+        scan = load_scan_input(session=session, agent_id=agent_id)
+    if scan.source.role == "worker":
+        logger.info(f"Agent {agent_id} is a worker, so it has no org scan")
+        return
     if not (scan.source.goal or scan.source_notes) or not (
         scan.candidates or scan.org_notes
     ):
         return
     result = OrgScanModel.generate(scan=scan, client=client)
     already_related = {
-        work.session.session_id
-        for work in scan.candidates
-        if work.already_related
+        work.agent.agent_id for work in scan.candidates if work.already_related
     }
     connections = tuple(
         connection
         for connection in result.connections
         if connection.kind == "conflict"
-        or connection.other_session_id not in already_related
+        or connection.other_agent_id not in already_related
     )
-    by_id = {work.session.session_id: work.session for work in scan.candidates}
+    by_id = {work.agent.agent_id: work.agent for work in scan.candidates}
     with Session(engine) as session:
         save_connections(
             session=session,
@@ -62,12 +63,11 @@ def scan_org(
         )
         save_org_context(
             session=session,
-            session_id=session_id,
-            email=scan.source.email,
+            agent_id=agent_id,
             found=result.context,
         )
     for connection in connections:
-        other = by_id[connection.other_session_id]
+        other = by_id[connection.other_agent_id]
         if other.email == scan.source.email:
             continue
         notifier.start_thread(
@@ -78,24 +78,24 @@ def scan_org(
             if connection.kind == "conflict"
             else (),
         )
-    log_scan(session_id=session_id, result=result, kept=len(connections))
+    log_scan(agent_id=agent_id, result=result, kept=len(connections))
 
 
-def load_scan_input(session: Session, session_id: str) -> ScanInput:
-    source = to_session_record(
-        row=fetch_session_row(session=session, session_id=session_id)
+def load_scan_input(session: Session, agent_id: str) -> ScanInput:
+    source = to_agent_record(
+        row=fetch_agent_row(session=session, agent_id=agent_id)
     )
     now = datetime.now().astimezone()
-    kinds = fetch_connection_kinds(session=session, session_id=session_id)
+    kinds = fetch_connection_kinds(session=session, agent_id=agent_id)
     candidates = tuple(
         CandidateWork(
-            session=candidate,
-            notes=fetch_teammate_notes(
+            agent=candidate,
+            notes=fetch_person_notes(
                 session=session,
                 email=candidate.email,
                 limit=CANDIDATE_NOTE_LIMIT,
             ),
-            already_related="related" in kinds.get(candidate.session_id, set()),
+            already_related="related" in kinds.get(candidate.agent_id, set()),
         )
         for candidate in fetch_connection_candidates(
             session=session,
@@ -104,11 +104,11 @@ def load_scan_input(session: Session, session_id: str) -> ScanInput:
             active_since=now - timedelta(seconds=ACTIVE_WINDOW_SECONDS),
             limit=CONNECTIONS_CANDIDATE_LIMIT,
         )
-        if "conflict" not in kinds.get(candidate.session_id, set())
+        if "conflict" not in kinds.get(candidate.agent_id, set())
     )
     return ScanInput(
         source=source,
-        source_notes=fetch_teammate_notes(
+        source_notes=fetch_person_notes(
             session=session, email=source.email, limit=SOURCE_NOTE_LIMIT
         ),
         candidates=candidates,
@@ -116,7 +116,7 @@ def load_scan_input(session: Session, session_id: str) -> ScanInput:
             session=session,
             exclude_email=source.email,
             exclude_ids=fetch_delivered_note_ids(
-                session=session, session_id=session_id
+                session=session, agent_id=agent_id
             ),
             since=now - timedelta(days=ORG_NOTE_LOOKBACK_DAYS),
             limit=ORG_NOTE_LIMIT,
@@ -124,11 +124,11 @@ def load_scan_input(session: Session, session_id: str) -> ScanInput:
     )
 
 
-def log_scan(session_id: str, result: ScanResult, kept: int) -> None:
+def log_scan(agent_id: str, result: ScanResult, kept: int) -> None:
     conflicts = sum(
         connection.kind == "conflict" for connection in result.connections
     )
     logger.info(
-        f"Org scan for {session_id}: {kept} new connections "
+        f"Org scan for {agent_id}: {kept} new connections "
         f"({conflicts} conflicts), {len(result.context)} context notes"
     )

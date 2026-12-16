@@ -7,24 +7,25 @@ from app.board.threads import start_question_thread
 from app.core.config import (
     CLONE_DEPTH,
     GIT_LOG_LINES,
+    HISTORY_AGENT_LIMIT,
     HISTORY_NOTE_LIMIT,
-    HISTORY_SESSION_LIMIT,
-    STAND_IN_PROJECT_NOTE_LIMIT,
+    STAND_IN_TEAM_NOTE_LIMIT,
 )
 from app.core.types import (
+    AgentRecord,
     BoardException,
-    ProjectView,
+    PersonHistory,
     QuestionRecord,
     StandInAnswer,
-    TeammateHistory,
+    TeamView,
 )
-from app.db.projects import fetch_project_view
+from app.db.agents import fetch_agent, fetch_person_history
 from app.db.questions import (
     fetch_question,
     save_escalation,
     save_stand_in_answer,
 )
-from app.db.sessions import fetch_teammate_history
+from app.db.teams import fetch_team_view
 from app.models.stand_in import StandInModel
 from app.notify.notifiers import (
     Notifier,
@@ -53,22 +54,27 @@ def answer_question(question_id: UUID, context: AnsweringContext) -> None:
         if question.status != "pending":
             logger.info(f"Question {question_id} is already {question.status}")
             return
-        history = fetch_teammate_history(
+        history = fetch_person_history(
             session=session,
             email=question.recipient_email,
             repo=question.repo,
-            session_limit=HISTORY_SESSION_LIMIT,
+            agent_limit=HISTORY_AGENT_LIMIT,
             note_limit=HISTORY_NOTE_LIMIT,
         )
-        project = fetch_project_view(
+        team = fetch_team_view(
             session=session,
-            project_id=question.project_id,
+            team_id=question.team_id,
             email=question.recipient_email,
-            note_limit=STAND_IN_PROJECT_NOTE_LIMIT,
+            note_limit=STAND_IN_TEAM_NOTE_LIMIT,
         )
+        asker = fetch_agent(session=session, agent_id=question.asker_agent_id)
     try:
         answer = run_stand_in(
-            question=question, history=history, project=project, context=context
+            question=question,
+            history=history,
+            team=team,
+            asker=asker,
+            context=context,
         )
     except BoardException as error:
         logger.exception(f"The stand-in failed on question {question_id}")
@@ -80,15 +86,16 @@ def answer_question(question_id: UUID, context: AnsweringContext) -> None:
             sources=(),
         )
     if answer.needs_human:
-        hand_to_teammate(question=question, answer=answer, context=context)
+        hand_to_person(question=question, answer=answer, context=context)
         return
     record_stand_in_answer(question=question, answer=answer, context=context)
 
 
 def run_stand_in(
     question: QuestionRecord,
-    history: TeammateHistory,
-    project: ProjectView | None,
+    history: PersonHistory,
+    team: TeamView | None,
+    asker: AgentRecord | None,
     context: AnsweringContext,
 ) -> StandInAnswer:
     with checkout_repository(
@@ -102,11 +109,12 @@ def run_stand_in(
             question=question,
             history=history,
             checkout=checkout,
-            project=project,
+            team=team,
+            asker=asker,
         )
 
 
-def hand_to_teammate(
+def hand_to_person(
     question: QuestionRecord, answer: StandInAnswer, context: AnsweringContext
 ) -> None:
     with Session(context.engine) as session:

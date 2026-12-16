@@ -5,7 +5,9 @@ from typing import Literal
 from uuid import UUID
 
 type NoteKind = Literal["note", "goal", "finding", "decision", "blocker"]
-type SessionStatus = Literal["active", "idle"]
+type AgentStatus = Literal["active", "idle"]
+type AgentRole = Literal["solo", "lead", "worker"]
+type TaskStatus = Literal["open", "claimed", "done", "blocked"]
 type QuestionStatus = Literal["pending", "answered", "escalated"]
 type Answerer = Literal["stand_in", "human"]
 type ConnectionKind = Literal["related", "conflict"]
@@ -20,33 +22,61 @@ class BoardException(Exception):
 
 
 @dataclass(frozen=True)
-class Teammate:
+class Person:
     email: str
 
 
 @dataclass(frozen=True)
-class SessionRecord:
-    session_id: str
+class AgentRecord:
+    agent_id: str
     email: str
     repo: str
     branch: str
     goal: str
     summary: str
     uncommitted: str
-    status: SessionStatus
+    status: AgentStatus
     updated_at: datetime
     client: str
     model: str
+    team_id: UUID | None
+    role: AgentRole
+    parent_agent_id: str
+    stop_nudges: int
+
+
+@dataclass(frozen=True)
+class Viewer:
+    agent_id: str
+    email: str
+    team_id: UUID | None
+    role: AgentRole
+
+    @property
+    def is_worker(self) -> bool:
+        return self.role == "worker"
 
 
 @dataclass(frozen=True)
 class NoteRecord:
     note_id: UUID
+    agent_id: str
     email: str
     repo: str
     kind: NoteKind
     text: str
     created_at: datetime
+
+
+@dataclass(frozen=True)
+class NoteDraft:
+    agent_id: str
+    email: str
+    repo: str
+    branch: str
+    kind: NoteKind
+    text: str
+    team_id: UUID | None
 
 
 @dataclass(frozen=True)
@@ -59,6 +89,7 @@ class ThreadMessage:
 class QuestionRecord:
     question_id: UUID
     asker_email: str
+    asker_agent_id: str
     recipient_email: str
     repo: str
     text: str
@@ -72,12 +103,12 @@ class QuestionRecord:
     slack_channel: str
     slack_thread_ts: str
     messages: tuple[ThreadMessage, ...]
-    project_id: UUID | None
+    team_id: UUID | None
 
 
 @dataclass(frozen=True)
-class TeammateHistory:
-    sessions: tuple[SessionRecord, ...]
+class PersonHistory:
+    agents: tuple[AgentRecord, ...]
     notes: tuple[NoteRecord, ...]
 
 
@@ -110,7 +141,7 @@ class SearchHit:
 
 @dataclass(frozen=True)
 class FoundConnection:
-    other_session_id: str
+    other_agent_id: str
     kind: ConnectionKind
     reason: str
     suggestion: str
@@ -119,11 +150,11 @@ class FoundConnection:
 @dataclass(frozen=True)
 class ConnectionRecord:
     kind: ConnectionKind
-    first_session_id: str
+    first_agent_id: str
     first_email: str
     first_repo: str
     first_goal: str
-    second_session_id: str
+    second_agent_id: str
     second_email: str
     second_repo: str
     second_goal: str
@@ -134,25 +165,17 @@ class ConnectionRecord:
     def same_person(self) -> bool:
         return self.first_email == self.second_email
 
-    def viewer_sides(self, email: str, session_id: str) -> tuple[bool, bool]:
-        if self.same_person:
-            return (
-                self.first_session_id == session_id,
-                self.second_session_id == session_id,
-            )
-        return self.first_email == email, self.second_email == email
-
 
 @dataclass(frozen=True)
 class CandidateWork:
-    session: SessionRecord
+    agent: AgentRecord
     notes: tuple[NoteRecord, ...]
     already_related: bool
 
 
 @dataclass(frozen=True)
 class ScanInput:
-    source: SessionRecord
+    source: AgentRecord
     source_notes: tuple[NoteRecord, ...]
     candidates: tuple[CandidateWork, ...]
     org_notes: tuple[NoteRecord, ...]
@@ -180,35 +203,82 @@ class OrgContextRecord:
 
 
 @dataclass(frozen=True)
-class ProjectMemberRecord:
+class TeamPersonRecord:
     email: str
     joined: bool
 
 
 @dataclass(frozen=True)
-class ProjectRecord:
-    project_id: UUID
+class TeamRecord:
+    team_id: UUID
     name: str
     goal: str
     repo: str
     owner_email: str
-    members: tuple[ProjectMemberRecord, ...]
+    people: tuple[TeamPersonRecord, ...]
     slack_channel: str
     slack_thread_ts: str
 
 
 @dataclass(frozen=True)
-class ProjectView:
-    project: ProjectRecord
+class TeamView:
+    team: TeamRecord
     notes: tuple[NoteRecord, ...]
     invited: bool
 
 
 @dataclass(frozen=True)
-class ProjectNudge:
-    project: ProjectRecord
+class TeamNudge:
+    team: TeamRecord
     email: str
     activity: int
+
+
+@dataclass(frozen=True)
+class TaskRecord:
+    task_id: UUID
+    team_id: UUID
+    title: str
+    detail: str
+    status: TaskStatus
+    created_by_email: str
+    claimed_by_agent_id: str
+    claimed_by_email: str
+    result: str
+    created_at: datetime
+    finished_at: datetime | None
+
+
+@dataclass(frozen=True)
+class TaskCounts:
+    open: int
+    claimed: int
+    done: int
+    blocked: int
+
+    @property
+    def finished(self) -> bool:
+        return self.open == 0 and self.claimed == 0
+
+
+@dataclass(frozen=True)
+class FinishedTask:
+    task: TaskRecord
+    counts: TaskCounts
+
+
+@dataclass(frozen=True)
+class TeamAgentRecord:
+    agent: AgentRecord
+    task_title: str
+
+
+@dataclass(frozen=True)
+class TeamStatus:
+    team: TeamRecord
+    agents: tuple[TeamAgentRecord, ...]
+    counts: TaskCounts
+    tasks: tuple[TaskRecord, ...]
 
 
 @dataclass(frozen=True)

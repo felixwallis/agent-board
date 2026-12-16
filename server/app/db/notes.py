@@ -1,22 +1,22 @@
 from datetime import datetime
 from uuid import UUID
 
-from app.core.requests import NoteRequest
-from app.core.types import NoteRecord
+from app.core.types import NoteDraft, NoteRecord
 from app.db.tables import Notes
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 
-def save_note(session: Session, email: str, note: NoteRequest) -> None:
+def save_note(session: Session, draft: NoteDraft) -> None:
     session.add(
         Notes(
-            email=email,
-            repo=note.repo,
-            branch=note.branch,
-            kind=note.kind,
-            text=note.text,
-            project_id=note.project_id,
+            agent_id=draft.agent_id,
+            email=draft.email,
+            repo=draft.repo,
+            branch=draft.branch,
+            kind=draft.kind,
+            text=draft.text,
+            team_id=draft.team_id,
         )
     )
     session.commit()
@@ -25,14 +25,14 @@ def save_note(session: Session, email: str, note: NoteRequest) -> None:
 def fetch_recent_notes(
     session: Session,
     repo: str,
-    exclude_email: str,
+    exclude_agent_id: str,
     since: datetime,
     limit: int,
 ) -> tuple[NoteRecord, ...]:
     rows = session.scalars(
         select(Notes)
         .where(Notes.repo == repo)
-        .where(Notes.email != exclude_email)
+        .where(Notes.agent_id != exclude_agent_id)
         .where(Notes.created_at >= since)
         .order_by(Notes.created_at.desc())
         .limit(limit)
@@ -40,7 +40,7 @@ def fetch_recent_notes(
     return tuple(to_note_record(row=row) for row in rows)
 
 
-def fetch_teammate_notes(
+def fetch_person_notes(
     session: Session, email: str, limit: int
 ) -> tuple[NoteRecord, ...]:
     rows = session.scalars(
@@ -55,6 +55,7 @@ def fetch_teammate_notes(
 def to_note_record(row: Notes) -> NoteRecord:
     return NoteRecord(
         note_id=row.note_id,
+        agent_id=row.agent_id,
         email=row.email,
         repo=row.repo,
         kind=row.kind,

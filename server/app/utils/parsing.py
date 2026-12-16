@@ -95,7 +95,7 @@ ORG_SCAN_OUTPUT_SCHEMA: dict[str, object] = {
 
 def parse_org_scan(
     output: object,
-    session_ids: dict[int, str],
+    agent_ids: dict[int, str],
     note_ids: dict[int, UUID],
     limits: tuple[int, int],
 ) -> ScanResult:
@@ -106,9 +106,9 @@ def parse_org_scan(
     if not isinstance(connections, list) or not isinstance(context, list):
         raise BoardException(message="The org scan output has no lists")
     found = {
-        connection.other_session_id: connection
+        connection.other_agent_id: connection
         for connection in (
-            parse_connection(item=item, session_ids=session_ids)
+            parse_connection(item=item, agent_ids=agent_ids)
             for item in connections[: limits[0]]
         )
     }
@@ -125,7 +125,7 @@ def parse_org_scan(
 
 
 def parse_connection(
-    item: object, session_ids: dict[int, str]
+    item: object, agent_ids: dict[int, str]
 ) -> FoundConnection:
     if not isinstance(item, dict):
         raise BoardException(message="A connection is not an object")
@@ -133,14 +133,14 @@ def parse_connection(
     kind = item.get("kind")
     reason = item.get("reason")
     suggestion = item.get("suggestion")
-    if not isinstance(candidate, int) or candidate not in session_ids:
+    if not isinstance(candidate, int) or candidate not in agent_ids:
         raise BoardException(message=f"Unknown candidate {candidate}")
     if kind not in ("related", "conflict"):
         raise BoardException(message=f"Unknown connection kind {kind}")
     if not isinstance(reason, str) or not isinstance(suggestion, str):
         raise BoardException(message="A connection has no reason")
     return FoundConnection(
-        other_session_id=session_ids[candidate],
+        other_agent_id=agent_ids[candidate],
         kind="conflict" if kind == "conflict" else "related",
         reason=reason.strip(),
         suggestion=suggestion.strip(),

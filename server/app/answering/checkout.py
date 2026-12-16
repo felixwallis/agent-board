@@ -6,15 +6,15 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from app.core.types import BoardException, Checkout, TeammateHistory
+from app.core.types import BoardException, Checkout, PersonHistory
 
 GITHUB_PREFIX = "github.com/"
 
 
-def choose_branch(history: TeammateHistory, repo: str) -> str:
-    for session in history.sessions:
-        if session.repo == repo and session.branch:
-            return session.branch
+def choose_branch(history: PersonHistory, repo: str) -> str:
+    for agent in history.agents:
+        if agent.repo == repo and agent.branch:
+            return agent.branch
     return ""
 
 

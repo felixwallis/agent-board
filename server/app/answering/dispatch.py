@@ -5,7 +5,7 @@ from uuid import UUID
 
 from app.answering.answer import AnsweringContext, answer_question
 from app.answering.connections import scan_org
-from app.answering.summarize import SummaryContext, summarize_session
+from app.answering.summarize import SummaryContext, summarize_agent
 from fastapi import BackgroundTasks
 from google.api_core.exceptions import AlreadyExists
 from google.cloud import tasks_v2
@@ -18,11 +18,9 @@ class Dispatcher(Protocol):
         self, question_id: UUID, background: BackgroundTasks
     ) -> None: ...
 
-    def summarize(
-        self, session_id: str, background: BackgroundTasks
-    ) -> None: ...
+    def summarize(self, agent_id: str, background: BackgroundTasks) -> None: ...
 
-    def scan(self, session_id: str, background: BackgroundTasks) -> None: ...
+    def scan(self, agent_id: str, background: BackgroundTasks) -> None: ...
 
 
 class InlineDispatcher:
@@ -41,17 +39,17 @@ class InlineDispatcher:
             context=self._answering_context,
         )
 
-    def summarize(self, session_id: str, background: BackgroundTasks) -> None:
+    def summarize(self, agent_id: str, background: BackgroundTasks) -> None:
         background.add_task(
-            summarize_session,
-            session_id=session_id,
+            summarize_agent,
+            agent_id=agent_id,
             context=self._summary_context,
         )
 
-    def scan(self, session_id: str, background: BackgroundTasks) -> None:
+    def scan(self, agent_id: str, background: BackgroundTasks) -> None:
         background.add_task(
             scan_org,
-            session_id=session_id,
+            agent_id=agent_id,
             engine=self._summary_context.engine,
             client=self._summary_context.anthropic_client,
             notifier=self._summary_context.notifier,
@@ -78,11 +76,11 @@ class CloudTasksDispatcher:
             path=f"/tasks/answer/{question_id}", name=f"answer-{question_id}"
         )
 
-    def summarize(self, session_id: str, background: BackgroundTasks) -> None:
-        self._create(path=f"/tasks/summarize/{session_id}", name="")
+    def summarize(self, agent_id: str, background: BackgroundTasks) -> None:
+        self._create(path=f"/tasks/summarize/{agent_id}", name="")
 
-    def scan(self, session_id: str, background: BackgroundTasks) -> None:
-        self._create(path=f"/tasks/scan/{session_id}", name="")
+    def scan(self, agent_id: str, background: BackgroundTasks) -> None:
+        self._create(path=f"/tasks/scan/{agent_id}", name="")
 
     def _create(self, path: str, name: str) -> None:
         task = tasks_v2.Task(

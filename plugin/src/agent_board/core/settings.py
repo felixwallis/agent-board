@@ -5,9 +5,12 @@ DEPLOYED_BOARD_URL = "https://agent-board-ka7b6hhlha-nw.a.run.app"
 BOARD_URL = os.getenv("AGENT_BOARD_URL", DEPLOYED_BOARD_URL).rstrip("/")
 BOARD_KEY = os.getenv("AGENT_BOARD_KEY", "")
 SHARE_EVERY_SESSION = os.getenv("AGENT_BOARD_SHARE", "") == "1"
-SESSION_ID = os.getenv("CLAUDE_CODE_SESSION_ID") or os.getenv(
+AGENT_ID = os.getenv("CLAUDE_CODE_SESSION_ID") or os.getenv(
     "ANTIGRAVITY_CONVERSATION_ID", ""
 )
+TEAM_ID = os.getenv("AGENT_BOARD_TEAM", "")
+TEAM_ROLE = os.getenv("AGENT_BOARD_ROLE", "worker")
+PARENT_AGENT_ID = os.getenv("AGENT_BOARD_PARENT", "")
 
 CLAUDE_CODE = "claude-code"
 ANTIGRAVITY = "antigravity"

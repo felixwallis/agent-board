@@ -9,14 +9,15 @@ from app.core.config import (
     STAND_IN_TOOLS,
 )
 from app.core.types import (
+    AgentRecord,
     BoardException,
     Checkout,
-    ProjectView,
+    PersonHistory,
     QuestionRecord,
     StandInAnswer,
-    TeammateHistory,
+    TeamView,
 )
-from app.utils.formatting import render_notes, render_sessions
+from app.utils.formatting import render_agents, render_notes
 from app.utils.parsing import STAND_IN_OUTPUT_SCHEMA, parse_stand_in_answer
 from app.utils.retry import retry
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
@@ -46,7 +47,7 @@ class StandInModel:
         "unavailable": "The code is not available, because this repository is not on GitHub. Answer from the board history only.",
     }
 
-    SYSTEM_INSTRUCTION = """You stand in for a teammate who is away. A colleague's agent asked the teammate a question. You answer it from two sources: the teammate's history on the team board (their recent session summaries and notes), and the teammate's code, which is checked out in your working directory.
+    SYSTEM_INSTRUCTION = """You stand in for a teammate who is away. A colleague's agent asked the teammate a question. You answer it from two sources: the teammate's history on the team board (their agents' recent summaries and notes), and the teammate's code, which is checked out in your working directory.
 
 How to work:
 - Start from the board history. Then read the code to confirm or correct what the history says. Prefer the code when they disagree, and say so.
@@ -65,7 +66,7 @@ Hand the question to the teammate (`needs_human: true`) only when one of these i
 - A wrong answer would be costly, and neither the history nor the code can settle it.
 When you hand it over, still put your best guess in `answer`, and give the reason in `reason`. The teammate sees your guess and can confirm it in one word.
 
-When the question belongs to a project, the teammate is a member of it, and the prompt shows the project's goal and latest notes. Projects start with the teammates' agents before the teammates themselves have seen them, so help move the project forward from the teammate's context: what they know, what they would want and what they would own. That the teammate has not confirmed the project yet is not by itself a reason to hand the question over.
+When the question belongs to a team, the teammate is a member of it, and the prompt shows the team's goal and latest notes. Teams start with the teammates' agents before the teammates themselves have seen them, so help move the team forward from the teammate's context: what they know, what they would want and what they would own. That the teammate has not confirmed the team yet is not by itself a reason to hand the question over.
 
 Rules:
 - You speak for the teammate's context, not for the teammate. You can explain what the code and history show and what you would recommend, but never approve or promise anything on their behalf.
@@ -73,71 +74,85 @@ Rules:
 - Never put secrets, credentials or tokens in your answer, even if you find them in the code."""
 
     PROMPT = """You stand in for: {recipient}
-The question comes from: {asker}
+The question comes from {asker}
 
 Code checkout: {repo} on branch {branch}. {branch_note}
 Recent commits on this branch:
 {git_log}
 
-{recipient}'s recent sessions, newest first:
-{sessions}
+{recipient}'s agents' recent work, newest first:
+{agents}
 
 {recipient}'s recent notes, newest first:
 {notes}
-{project}
+{team}
 <question>
 {question}
 </question>"""
 
-    PROJECT = """
-The question belongs to the project "{name}", started by {owner}. Members: {members}.
+    TEAM = """
+The question belongs to the team "{name}", started by {owner}. People: {people}.
 Goal: {goal}
 {recipient} {confirmation}
-Latest project notes, oldest first:
+Latest team notes, oldest first:
 {notes}
 """
+
+    ASKER_ROLES = {
+        "solo": "an agent working on its own",
+        "lead": "the lead agent of a team",
+        "worker": "a worker agent on a team, working through its task queue",
+    }
 
     @classmethod
     def render(
         cls,
         question: QuestionRecord,
-        history: TeammateHistory,
+        history: PersonHistory,
         checkout: Checkout,
-        project: ProjectView | None,
+        team: TeamView | None,
+        asker: AgentRecord | None,
     ) -> tuple[str, str]:
         return cls.SYSTEM_INSTRUCTION, cls.PROMPT.format(
             recipient=question.recipient_email,
-            asker=question.asker_email,
+            asker=cls._render_asker(question=question, asker=asker),
             repo=checkout.repo,
             branch=checkout.branch,
             branch_note=cls.BRANCH_NOTES[checkout.branch_state],
             git_log=checkout.git_log or "(no commits available)",
-            sessions=render_sessions(sessions=history.sessions),
+            agents=render_agents(agents=history.agents),
             notes=render_notes(notes=history.notes),
-            project=cls._render_project(
-                project=project, recipient=question.recipient_email
+            team=cls._render_team(
+                team=team, recipient=question.recipient_email
             ),
             question=question.text,
         )
 
     @classmethod
-    def _render_project(
-        cls, project: ProjectView | None, recipient: str
+    def _render_asker(
+        cls, question: QuestionRecord, asker: AgentRecord | None
     ) -> str:
-        if project is None:
+        if asker is None:
+            return f"{question.asker_email}."
+        return (
+            f"{question.asker_email}'s agent `{asker.agent_id}`, "
+            f"{cls.ASKER_ROLES[asker.role]}, working in {asker.repo}."
+        )
+
+    @classmethod
+    def _render_team(cls, team: TeamView | None, recipient: str) -> str:
+        if team is None:
             return ""
-        return cls.PROJECT.format(
-            name=project.project.name,
-            owner=project.project.owner_email,
-            members=", ".join(
-                member.email for member in project.project.members
-            ),
-            goal=project.project.goal,
+        return cls.TEAM.format(
+            name=team.team.name,
+            owner=team.team.owner_email,
+            people=", ".join(member.email for member in team.team.people),
+            goal=team.team.goal,
             recipient=recipient,
-            confirmation="has not confirmed the project yet."
-            if project.invited
-            else "has joined the project.",
-            notes=render_notes(notes=project.notes),
+            confirmation="has not confirmed the team yet."
+            if team.invited
+            else "has joined the team.",
+            notes=render_notes(notes=team.notes),
         )
 
     @classmethod
@@ -145,15 +160,17 @@ Latest project notes, oldest first:
     def generate(
         cls,
         question: QuestionRecord,
-        history: TeammateHistory,
+        history: PersonHistory,
         checkout: Checkout,
-        project: ProjectView | None,
+        team: TeamView | None,
+        asker: AgentRecord | None,
     ) -> StandInAnswer:
         system, prompt = cls.render(
             question=question,
             history=history,
             checkout=checkout,
-            project=project,
+            team=team,
+            asker=asker,
         )
         options = ClaudeAgentOptions(
             tools=STAND_IN_TOOLS,

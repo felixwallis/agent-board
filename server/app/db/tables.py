@@ -2,16 +2,20 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from app.core.types import (
+    AgentRole,
+    AgentStatus,
     Answerer,
     ConnectionKind,
     NoteKind,
     QuestionStatus,
-    SessionStatus,
+    TaskStatus,
 )
 from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -25,10 +29,10 @@ class Base(DeclarativeBase):
     pass
 
 
-class Sessions(Base):
-    __tablename__ = "sessions"
+class Agents(Base):
+    __tablename__ = "agents"
 
-    session_id: Mapped[str] = mapped_column(String, primary_key=True)
+    agent_id: Mapped[str] = mapped_column(String, primary_key=True)
     email: Mapped[str] = mapped_column(String, index=True)
     repo: Mapped[str] = mapped_column(String, index=True)
     branch: Mapped[str] = mapped_column(String, default="")
@@ -37,9 +41,24 @@ class Sessions(Base):
     pending_transcript: Mapped[str] = mapped_column(Text, default="")
     head_commit: Mapped[str] = mapped_column(String, default="")
     uncommitted: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[SessionStatus] = mapped_column(String, default="active")
+    status: Mapped[AgentStatus] = mapped_column(String, default="active")
     client: Mapped[str] = mapped_column(String, default="", server_default="")
     model: Mapped[str] = mapped_column(String, default="", server_default="")
+    team_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("teams.team_id"), nullable=True, index=True
+    )
+    role: Mapped[AgentRole] = mapped_column(
+        String, default="solo", server_default="solo"
+    )
+    parent_agent_id: Mapped[str] = mapped_column(
+        String, default="", server_default=""
+    )
+    notes_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    stop_nudges: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0"
+    )
     started_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -55,13 +74,16 @@ class Notes(Base):
     __tablename__ = "notes"
 
     note_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    agent_id: Mapped[str] = mapped_column(
+        String, default="", server_default="", index=True
+    )
     email: Mapped[str] = mapped_column(String, index=True)
     repo: Mapped[str] = mapped_column(String, index=True)
     branch: Mapped[str] = mapped_column(String, default="")
     kind: Mapped[NoteKind] = mapped_column(String)
     text: Mapped[str] = mapped_column(Text)
-    project_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("projects.project_id"), nullable=True, index=True
+    team_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("teams.team_id"), nullable=True, index=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
@@ -73,7 +95,7 @@ class Questions(Base):
 
     question_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     asker_email: Mapped[str] = mapped_column(String, index=True)
-    asker_session_id: Mapped[str] = mapped_column(
+    asker_agent_id: Mapped[str] = mapped_column(
         String, default="", server_default=""
     )
     recipient_email: Mapped[str] = mapped_column(String, index=True)
@@ -94,8 +116,8 @@ class Questions(Base):
     )
     slack_channel: Mapped[str] = mapped_column(String, default="")
     slack_thread_ts: Mapped[str] = mapped_column(String, default="", index=True)
-    project_id: Mapped[UUID | None] = mapped_column(
-        ForeignKey("projects.project_id"), nullable=True, index=True
+    team_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("teams.team_id"), nullable=True, index=True
     )
     asker_seen: Mapped[bool] = mapped_column(Boolean, default=False)
     recipient_seen: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -126,13 +148,22 @@ class QuestionMessages(Base):
 
 class Connections(Base):
     __tablename__ = "connections"
+    __table_args__ = (
+        Index(
+            "connections_pair_kind",
+            "first_agent_id",
+            "second_agent_id",
+            "kind",
+            unique=True,
+        ),
+    )
 
     connection_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    first_session_id: Mapped[str] = mapped_column(String)
+    first_agent_id: Mapped[str] = mapped_column(String)
     first_email: Mapped[str] = mapped_column(String, index=True)
     first_repo: Mapped[str] = mapped_column(String)
     first_goal: Mapped[str] = mapped_column(Text)
-    second_session_id: Mapped[str] = mapped_column(String)
+    second_agent_id: Mapped[str] = mapped_column(String)
     second_email: Mapped[str] = mapped_column(String, index=True)
     second_repo: Mapped[str] = mapped_column(String)
     second_goal: Mapped[str] = mapped_column(Text)
@@ -150,11 +181,10 @@ class Connections(Base):
 
 class OrgContext(Base):
     __tablename__ = "org_context"
-    __table_args__ = (UniqueConstraint("session_id", "note_id"),)
+    __table_args__ = (UniqueConstraint("agent_id", "note_id"),)
 
     item_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    session_id: Mapped[str] = mapped_column(String, index=True)
-    email: Mapped[str] = mapped_column(String, index=True)
+    agent_id: Mapped[str] = mapped_column(String, index=True)
     note_id: Mapped[UUID] = mapped_column(ForeignKey("notes.note_id"))
     why: Mapped[str] = mapped_column(Text)
     seen: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -163,33 +193,36 @@ class OrgContext(Base):
     )
 
 
-class Projects(Base):
-    __tablename__ = "projects"
+class Teams(Base):
+    __tablename__ = "teams"
 
-    project_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    team_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     name: Mapped[str] = mapped_column(String)
     goal: Mapped[str] = mapped_column(Text)
     repo: Mapped[str] = mapped_column(String)
     owner_email: Mapped[str] = mapped_column(String, index=True)
     slack_channel: Mapped[str] = mapped_column(String, default="")
     slack_thread_ts: Mapped[str] = mapped_column(String, default="", index=True)
+    digest_posted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    members: Mapped[list["ProjectMembers"]] = relationship(
-        back_populates="project",
-        order_by="ProjectMembers.created_at",
+    people: Mapped[list["TeamPeople"]] = relationship(
+        back_populates="team",
+        order_by="TeamPeople.created_at",
         lazy="selectin",
     )
 
 
-class ProjectMembers(Base):
-    __tablename__ = "project_members"
-    __table_args__ = (UniqueConstraint("project_id", "email"),)
+class TeamPeople(Base):
+    __tablename__ = "team_people"
+    __table_args__ = (UniqueConstraint("team_id", "email"),)
 
     member_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    project_id: Mapped[UUID] = mapped_column(
-        ForeignKey("projects.project_id"), index=True
+    team_id: Mapped[UUID] = mapped_column(
+        ForeignKey("teams.team_id"), index=True
     )
     email: Mapped[str] = mapped_column(String, index=True)
     joined: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -200,7 +233,36 @@ class ProjectMembers(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    project: Mapped[Projects] = relationship(back_populates="members")
+    team: Mapped[Teams] = relationship(back_populates="people")
+
+
+class Tasks(Base):
+    __tablename__ = "tasks"
+    __table_args__ = (
+        Index(
+            "ix_tasks_team_status_created", "team_id", "status", "created_at"
+        ),
+    )
+
+    task_id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    team_id: Mapped[UUID] = mapped_column(ForeignKey("teams.team_id"))
+    title: Mapped[str] = mapped_column(String)
+    detail: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[TaskStatus] = mapped_column(String, default="open")
+    created_by_agent_id: Mapped[str] = mapped_column(String)
+    created_by_email: Mapped[str] = mapped_column(String)
+    claimed_by_agent_id: Mapped[str] = mapped_column(String, default="")
+    claimed_by_email: Mapped[str] = mapped_column(String, default="")
+    result: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    claimed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class PluginInstalls(Base):

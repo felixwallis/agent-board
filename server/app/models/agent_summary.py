@@ -2,15 +2,15 @@
 import anthropic
 from app.core.config import SUMMARY_MAX_TOKENS, SUMMARY_MODEL
 from app.core.types import BoardException
-from app.db.sessions import SummaryInput
+from app.db.agents import SummaryInput
 from app.utils.parsing import parse_summary
 from app.utils.retry import retry
 
 
-class SessionSummaryModel:
+class AgentSummaryModel:
     _BETAS = ["server-side-fallback-2026-07-01"]
 
-    SYSTEM_INSTRUCTION = """You keep the shared record of a Claude Code session for a team board. Teammates and their agents read this record to learn what the person is doing, and a stand-in agent uses it to answer questions for the person when they are away.
+    SYSTEM_INSTRUCTION = """You keep the shared record of a Claude Code agent's work for a team board. Teammates and their agents read this record to learn what the person is doing, and a stand-in agent uses it to answer questions for the person when they are away.
 
 Write from the transcript and the previous summary. Keep everything in the previous summary that is still true.
 
@@ -36,15 +36,15 @@ The latest part of the session transcript:
 
     @classmethod
     def render(cls, summary_input: SummaryInput) -> tuple[str, str]:
-        session = summary_input.session
+        agent = summary_input.agent
         previous_summary = (
-            f"Goal: {session.goal}\n{session.summary}"
-            if session.summary
+            f"Goal: {agent.goal}\n{agent.summary}"
+            if agent.summary
             else "(none yet)"
         )
         return cls.SYSTEM_INSTRUCTION, cls.PROMPT.format(
-            repo=session.repo,
-            branch=session.branch or "(none)",
+            repo=agent.repo,
+            branch=agent.branch or "(none)",
             previous_summary=previous_summary,
             transcript=summary_input.transcript,
         )

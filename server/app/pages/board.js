@@ -6,8 +6,8 @@ const SETTLE_MS = 260;
 const PULSE_MS = 2400;
 const NARROW = 640;
 const ROOMY_ZOOM = 0.72;
-const ROOMY = { seat: 215, side: 112, above: 66, below: 134, gap: 150, people: 150, tile: 54 };
-const COMPACT = { seat: 112, side: 60, above: 44, below: 60, gap: 84, people: 110, tile: 36 };
+const ROOMY = { seat: 215, side: 112, above: 66, below: 152, gap: 150, people: 150, tile: 54 };
+const COMPACT = { seat: 112, side: 60, above: 44, below: 74, gap: 84, people: 110, tile: 36 };
 const TABLE = 0.4;
 const SOLO = 0.78;
 const LEGEND = 44;
@@ -507,6 +507,10 @@ function drawTalk() {
 
 function litHubs() {
   if (!lit) return null;
+  if (lit.team) {
+    const index = page.teams.findIndex((team) => team.id === lit.team);
+    return index < 0 ? null : new Set(page.hubs.filter((one) => one.team === index).map((one) => one.id));
+  }
   if (lit.message) {
     const message = page.messages.find((one) => one.id === lit.message);
     return new Set([message?.sender, message?.receiver]);
@@ -518,6 +522,7 @@ function litHubs() {
 
 function isLit(node, hubs) {
   if (!hubs) return true;
+  if (lit.team) return hubs.has(node.task.hub);
   return lit.task ? lit.task === node.task.id : [node.task.hub, hubOf(node.task.hub)?.lead].includes(lit.hub);
 }
 
@@ -561,6 +566,7 @@ function drawWorkers(now, hubs) {
 function isKept(message, hubs) {
   const ends = [message.sender, message.receiver];
   if (lit.message) return ends.every((id) => hubs.has(id));
+  if (lit.team) return ends.some((id) => hubs.has(id));
   return ends.some((id) => id === lit.hub || (hubs.has(id) && hubOf(id).lead === lit.hub));
 }
 
@@ -689,15 +695,12 @@ function talkKeys() {
 function isThere({ kind, id }) {
   if (kind === "hub") return Boolean(hubOf(id));
   if (kind === "task") return page.tasks.some((task) => task.id === id);
-  return kind === "overview" || messagesOf(id).length > 0;
+  if (kind === "team") return page.teams.some((team) => team.id === id);
+  return ["overview", "teams"].includes(kind) || messagesOf(id).length > 0;
 }
 
 function teamOf(hub) {
   return page.teams[hub.team]?.name ?? "";
-}
-
-function leadOf(team) {
-  return page.hubs.find((hub) => hub.role === "lead" && hub.team === team).id;
 }
 
 function talkNames(key) {
@@ -708,7 +711,9 @@ function talkNames(key) {
 function titleOf({ kind, id }) {
   if (kind === "hub") return hubOf(id).label;
   if (kind === "talk") return talkNames(id);
-  return kind === "task" ? "Task" : "Overview";
+  if (kind === "team") return page.teams.find((team) => team.id === id).name;
+  if (kind === "overview") return page.teams.length > 1 ? "Activity" : "Overview";
+  return kind === "task" ? "Task" : "Teams";
 }
 
 function opening(text) {
@@ -825,19 +830,50 @@ function workingRows() {
   return [...claimed, ...people.map((hub) => makeRow({ kind: "hub", id: hub.id }, { dot: "dot claimed", title: hub.label, text: hub.doing, facts: hub.state === "quiet" && "Quiet" }))];
 }
 
-function teamRows() {
-  return page.teams.map((team, index) => {
-    const { claimed, blocked, open, done } = team.counts;
-    const status = blocked ? "blocked" : claimed ? "claimed" : open ? "open" : "done";
-    const left = [[blocked, "blocked"], [claimed, "in progress"], [open, "open"]].filter(([count]) => count).map(([count, word]) => `${count} ${word}`);
-    const id = leadOf(index);
-    const facts = joined([hubOf(id).label, ...(left.length ? left : [done ? `all ${done} done` : "no tasks yet"])]);
-    return makeRow({ kind: "hub", id }, { dot: `dot ${status}`, title: team.name, facts });
-  });
+function teamRow(team) {
+  const { claimed, blocked, open, done } = team.counts;
+  const status = blocked ? "blocked" : claimed ? "claimed" : open ? "open" : "done";
+  const left = [[blocked, "blocked"], [claimed, "in progress"], [open, "open"]].filter(([count]) => count).map(([count, word]) => `${count} ${word}`);
+  const progress = left.length ? [`${done} of ${total(team.counts)} done`, ...left] : [done ? `all ${done} done` : "no tasks yet"];
+  return makeRow({ kind: "team", id: team.id }, { dot: `dot ${status}`, title: team.name, text: team.goal, facts: joined([leadNames(team), ...progress]) });
 }
 
-function talkRows() {
-  return talkKeys().map((key) => {
+function leadsOf(team) {
+  return page.hubs.filter((hub) => hub.role === "lead" && page.teams[hub.team] === team);
+}
+
+function leadNames(team) {
+  return leadsOf(team).map((hub) => hub.label).join(" and ");
+}
+
+function teamLink(team) {
+  if (!team.link) return element("p", "none", "Only people on this team can open its page, which has the task results.");
+  const link = element("a", "enter", "Open team page ↗");
+  link.href = team.link;
+  link.dataset.key = `page:${team.id}`;
+  return link;
+}
+
+function teamParts(team) {
+  const index = page.teams.indexOf(team);
+  const members = page.hubs.filter((hub) => hub.team === index);
+  const ids = new Set(members.map((hub) => hub.id));
+  const tasks = page.tasks.filter((task) => task.team === index && !isOnLine(task));
+  const talking = talkKeys().filter((key) => key.split(",").some((id) => ids.has(id)));
+  const head = viewHead([team.name], [`${team.counts.done} of ${total(team.counts)} tasks done`]);
+  head.append(teamLink(team));
+  return [
+    head,
+    ...section("Goal", 0, [clip(`goal:${team.id}`, element("p", "", team.goal), 3)]),
+    ...section("People", 0, leadsOf(team).map((hub) => makeRow({ kind: "hub", id: hub.id }, { dot: "dot lead", title: hub.label, text: hub.doing, facts: "Lead" }))),
+    ...section("Workers", 0, members.filter((hub) => hub.role === "worker").map(workerRow)),
+    ...taskSections(tasks, team.counts, true),
+    ...section("Conversations", 0, talkRows(talking)),
+  ];
+}
+
+function talkRows(keys) {
+  return keys.map((key) => {
     const [latest, ...earlier] = messagesOf(key);
     const team = page.teams.length > 1 && teamOf(hubOf(latest.sender));
     const facts = joined([team, `${latest.outcome}, ${since(latest.moment)} ago`, earlier.length && `${earlier.length} earlier`]);
@@ -872,8 +908,8 @@ function overviewParts() {
     ...(single ? [clip("goal", element("p", "", page.teams[0].goal), 2)] : []),
     ...section("Waiting for a person", page.messages.filter((message) => message.waiting_for).length, waiting),
     ...section("Working now", 0, working.length ? working : [none]),
-    ...(single ? taskSections(unclaimed, page.teams[0].counts, true) : section("Teams", 0, teamRows())),
-    ...foldSection("talks", "Conversations", talkKeys().length, talkRows()),
+    ...(single ? taskSections(unclaimed, page.teams[0].counts, true) : []),
+    ...foldSection("talks", "Conversations", talkKeys().length, talkRows(talkKeys())),
   ];
 }
 
@@ -931,8 +967,10 @@ function hubFacts(hub) {
   const idle = hub.role === "worker" && !page.tasks.some((task) => task.hub === hub.id && isOnLine(task));
   const state = { running: idle ? " · no task" : "", quiet: " · quiet", ended: hub.role === "person" ? "Away" : " · session ended" }[hub.state];
   if (hub.role === "person") return [state.replace(" · quiet", "Quiet")];
-  if (hub.role === "lead") return [`Leads ${teamOf(hub)}`];
-  return ["Works for ", goButton({ kind: "hub", id: hub.lead }, "link", hubOf(hub.lead).label), ` on ${teamOf(hub)}${state}`];
+  const team = page.teams[hub.team];
+  const name = page.teams.length > 1 ? goButton({ kind: "team", id: team.id }, "link", team.name) : team.name;
+  if (hub.role === "lead") return ["Leads ", name];
+  return ["Works for ", goButton({ kind: "hub", id: hub.lead }, "link", hubOf(hub.lead).label), " on ", name, state];
 }
 
 function sessionLink(hub) {
@@ -947,6 +985,7 @@ function sessionLink(hub) {
 function hubParts(hub) {
   const isLead = hub.role === "lead";
   const team = page.teams[hub.team];
+  const apart = isLead && page.teams.length > 1;
   const workers = isLead ? page.hubs.filter((one) => one.lead === hub.id) : [];
   const tasks = page.tasks.filter((task) => (isLead ? task.team === hub.team && !isOnLine(task) : task.hub === hub.id));
   const talking = talkKeys().filter((key) => key.split(",").includes(hub.id));
@@ -954,10 +993,9 @@ function hubParts(hub) {
   const parts = [
     ...section("Working on", 0, hub.doing ? [clip(`doing:${hub.id}`, element("p", "", hub.doing), 3)] : []),
     ...section("Conversations", 0, talking.map((key) => hubTalkRow(key, hub.id))),
-    ...section("Workers", 0, workers.map(workerRow)),
-    ...taskSections(tasks, isLead ? team.counts : null, isLead),
+    ...(apart ? section("Team", 0, [teamRow(team)]) : section("Workers", 0, workers.map(workerRow))),
+    ...(apart ? [] : taskSections(tasks, isLead ? team.counts : null, isLead)),
     ...foldSection(`notes:${hub.id}`, "Notes", notes.length, notes.map(noteBlock)),
-    ...(isLead && page.teams.length > 1 ? foldSection(`goal:${hub.id}`, "Team goal", 0, [element("p", "words", team.goal)]) : []),
   ];
   const head = viewHead([hub.label], hubFacts(hub));
   if (hub.is_own && (hub.role !== "person" || hub.link)) head.append(sessionLink(hub));
@@ -1008,24 +1046,27 @@ function talkParts(key) {
 
 function taskParts(task) {
   const status = GROUPS.find(([name]) => name === task.status)[1];
-  const doer = goButton({ kind: "hub", id: task.hub }, "link", task.status === "open" ? page.teams[task.team].name : task.worker);
+  const team = page.teams[task.team];
+  const name = page.teams.length > 1 ? goButton({ kind: "team", id: team.id }, "link", team.name) : team.name;
+  const doer = task.status === "open" ? name : goButton({ kind: "hub", id: task.hub }, "link", task.worker);
   const facts = [element("i", `dot ${task.status}`), [status, timing(task)].filter(Boolean).join(" "), task.status === "open" ? " in " : " · ", doer];
-  if (task.status !== "open" && page.teams.length > 1) facts.push(`\n${page.teams[task.team].name}`);
+  if (task.status !== "open" && page.teams.length > 1) facts.push("\n", name);
   const elsewhere = page.whole_board && task.status !== "open" && task.status !== "claimed";
-  const pointer = element("p", "none", `${task.status === "blocked" ? "The reason" : "The result"} is on the team’s own page. To get its link, run `);
-  pointer.append(element("code", "", "/agent-board:team"));
+  const pointer = element("p", "none", `${task.status === "blocked" ? "The reason" : "The result"} is on the team’s own page.`);
   return [
     viewHead([task.title], facts),
     ...(task.warning ? [element("p", "none", task.warning)] : []),
     ...section(task.status === "blocked" ? "Why it is blocked" : "Result", 0, task.result ? [clip(`${task.id}:result`, task.result, 14)] : []),
     ...foldSection(`${task.id}:detail`, "What was asked", 0, task.detail ? [fullText(task.detail)] : []),
-    ...(elsewhere ? [pointer] : []),
+    ...(elsewhere ? [pointer, teamLink(team)] : []),
   ];
 }
 
 function viewParts({ kind, id }) {
   if (kind === "hub") return hubParts(hubOf(id));
   if (kind === "talk") return talkParts(id);
+  if (kind === "team") return teamParts(page.teams.find((team) => team.id === id));
+  if (kind === "teams") return page.teams.map(teamRow);
   if (kind === "task") return taskParts(page.tasks.find((task) => task.id === id));
   return overviewParts();
 }
@@ -1040,10 +1081,40 @@ function backBar() {
   return bar;
 }
 
+function tabBar() {
+  const bar = element("nav", "tabs");
+  bar.setAttribute("role", "tablist");
+  for (const [kind, label] of [["overview", "Activity"], ["teams", "Teams"]]) {
+    const button = element("button", "", label);
+    button.type = "button";
+    button.dataset.tab = kind;
+    button.dataset.key = `tab:${kind}`;
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-selected", hereNow().kind === kind);
+    if (kind === "teams") button.append(element("span", "", String(page.teams.length)));
+    bar.append(button);
+  }
+  return bar;
+}
+
+function topBar() {
+  if (trail.length > 1) return [backBar()];
+  return page.teams.length > 1 ? [tabBar()] : [];
+}
+
+function showTab(kind) {
+  trail = [{ kind, id: "", scroll: 0 }];
+  drawPanel();
+  if (!narrow.matches) scroller().scrollTop = 0;
+  focusOn(`tab:${kind}`);
+  light(null);
+}
+
 function drawPanel() {
   trail = trail.filter(isThere);
+  if (page.teams.length < 2 && trail[0].kind === "teams") trail[0].kind = "overview";
   const fresh = element("div");
-  fresh.append(...(trail.length > 1 ? [backBar()] : []), ...viewParts(hereNow()));
+  fresh.append(...topBar(), ...viewParts(hereNow()));
   markPicked();
   if (fresh.innerHTML === drawnPanel) return;
   drawnPanel = fresh.innerHTML;
@@ -1096,11 +1167,13 @@ function isPicked(kind, id) {
 function markPicked() {
   for (const bubble of seats.querySelectorAll(".talk")) bubble.classList.toggle("picked", isPicked("talk", bubble.dataset.talk));
   for (const [id, seat] of seatElements) {
-    const label = seat.querySelector(".label");
-    label.tabIndex = 0;
-    label.setAttribute("role", "button");
+    for (const part of seat.querySelectorAll(".label, .team")) {
+      part.tabIndex = 0;
+      part.setAttribute("role", "button");
+    }
     seat.dataset.hub = id;
     seat.classList.toggle("picked", isPicked("hub", id));
+    seat.classList.toggle("chosen", isPicked("team", page.teams[hubOf(id).team]?.id));
   }
 }
 
@@ -1130,13 +1203,13 @@ function drawHeader() {
 }
 
 function light(next) {
-  lit = next;
+  lit = next ?? (hereNow().kind === "team" ? { team: hereNow().id } : null);
   const hubs = litHubs();
   for (const row of panel.querySelectorAll(".row[data-row]")) {
     const target = targetOf(row);
-    row.classList.toggle("lit", Boolean(next) && ["hub", "task", "message"].some((kind) => next[kind] && next[kind] === target[kind]));
+    row.classList.toggle("lit", Boolean(next) && ["hub", "task", "message", "team"].some((kind) => next[kind] && next[kind] === target[kind]));
   }
-  const near = new Set(next?.hub ? page.messages.filter((one) => isTalk(one) && isKept(one, hubs)).flatMap((one) => [one.sender, one.receiver]) : []);
+  const near = new Set(lit?.hub || lit?.team ? page.messages.filter((one) => isTalk(one) && hubs && isKept(one, hubs)).flatMap((one) => [one.sender, one.receiver]) : []);
   for (const [id, seat] of seatElements) seat.classList.toggle("dim", Boolean(hubs) && !hubs.has(id) && !near.has(id));
   for (const bubble of seats.querySelectorAll(".talk")) {
     const [sender, receiver] = bubble.dataset.hubs.split(" ");
@@ -1181,7 +1254,7 @@ function redraw() {
   drawSeats();
   drawTalk();
   markPicked();
-  light(lit);
+  light(lit?.team ? null : lit);
 }
 
 function show() {
@@ -1243,17 +1316,20 @@ canvas.addEventListener("click", (event) => {
   else goBack(trail.length);
 });
 seats.addEventListener("click", (event) => {
-  if (event.target.closest(".label, .team, .speech, .door:not([href])")) visit({ kind: "hub", id: event.target.closest(".seat").dataset.hub }, true);
+  const team = event.target.closest(".team")?.closest(".seat");
+  if (team) return visit({ kind: "team", id: page.teams[hubOf(team.dataset.hub).team].id }, true);
+  if (event.target.closest(".label, .speech, .door:not([href])")) visit({ kind: "hub", id: event.target.closest(".seat").dataset.hub }, true);
 });
 seats.addEventListener("keydown", (event) => {
-  if (!event.target.matches(".label") || !["Enter", " "].includes(event.key)) return;
+  if (!event.target.matches(".label, .team") || !["Enter", " "].includes(event.key)) return;
   event.preventDefault();
   event.target.click();
 });
 panel.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) return;
-  const { key, fold, row } = button.dataset;
+  const { key, fold, row, tab } = button.dataset;
+  if (tab) return showTab(tab);
   if (key === "back") return goBack(1);
   if (row) return visit({ kind: row.split(":")[0], id: row.split(":")[1] }, false);
   if (!expanded.delete(fold)) expanded.add(fold);

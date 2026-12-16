@@ -19,10 +19,11 @@ from app.core.types import (
     NoteRecord,
     QuestionRecord,
     TaskRecord,
+    TeamRecord,
     TeamStatus,
 )
 from app.utils.gist import plain_text, question_gist, rest_of_summary
-from app.utils.links import session_link, viewer_code
+from app.utils.links import session_link, team_link, viewer_code
 from app.utils.pages import render_text
 
 PAGES_DIRECTORY = Path(__file__).parent.parent / "pages"
@@ -55,9 +56,11 @@ def build_board_page(source: BoardSource) -> BoardPage:
         whole_board=source.whole_board,
         teams=tuple(
             BoardTeam(
+                id=hash_id(text=f"team/{status.team.team_id}"),
                 name=status.team.name,
                 goal=status.team.goal,
                 counts=status.counts,
+                link=find_team_link(team=status.team, source=source),
             )
             for status in source.statuses
         ),
@@ -366,6 +369,19 @@ def find_lead_goal(status: TeamStatus, email: str) -> str:
             agent.goal
             for agent in sessions
             if agent.goal and agent.status == "active"
+        ),
+        "",
+    )
+
+
+def find_team_link(team: TeamRecord, source: BoardSource) -> str:
+    if not source.whole_board:
+        return ""
+    return next(
+        (
+            team_link(team_id=team.team_id, email=member.email)
+            for member in team.people
+            if is_own(email=member.email, source=source)
         ),
         "",
     )

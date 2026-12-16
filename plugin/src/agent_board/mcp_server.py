@@ -188,6 +188,14 @@ def finish_task(
     )
 
 
+@server.tool(
+    description="List the teams the user is on, with their names and ids. "
+    "Use it to find a team's id from its name."
+)
+def list_teams() -> str:
+    return read_text(body=get_from_board(path="/api/teams", params={}))
+
+
 @server.tool(description="Show a team's agents, tasks and progress.")
 def team_status(team_id: str) -> str:
     return read_text(

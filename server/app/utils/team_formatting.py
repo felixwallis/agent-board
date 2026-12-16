@@ -132,6 +132,17 @@ def render_team_start(team: TeamRecord, lead: AgentRecord) -> str:
     )
 
 
+def render_team_list(teams: tuple[TeamRecord, ...]) -> str:
+    if not teams:
+        return "The user is not on any team yet."
+    lines = [
+        f'- "{team.name}" (team `{team.team_id}`), started by '
+        f"{team.owner_email}"
+        for team in teams
+    ]
+    return "The user's teams, newest first:\n" + "\n".join(lines)
+
+
 def render_team_joined(team: TeamRecord, agent: AgentRecord) -> str:
     guidance = LEAD_GUIDANCE if agent.role == "lead" else WORKER_GUIDANCE
     return (

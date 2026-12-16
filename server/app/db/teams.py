@@ -92,6 +92,19 @@ def fetch_person_team(
     return team
 
 
+def fetch_person_teams(
+    session: Session, email: str, limit: int
+) -> tuple[TeamRecord, ...]:
+    rows = session.scalars(
+        select(Teams)
+        .join(TeamPeople)
+        .where(TeamPeople.email == email)
+        .order_by(Teams.created_at.desc())
+        .limit(limit)
+    )
+    return tuple(to_team_record(row=row) for row in rows)
+
+
 def save_join(session: Session, team_id: UUID, email: str) -> TeamRecord:
     member = session.scalar(
         select(TeamPeople)

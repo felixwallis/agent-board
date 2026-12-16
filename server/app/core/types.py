@@ -310,9 +310,11 @@ class BoardSource:
 
 @dataclass(frozen=True)
 class BoardTeam:
+    id: str
     name: str
     goal: str
     counts: TaskCounts
+    link: str
 
 
 @dataclass(frozen=True)

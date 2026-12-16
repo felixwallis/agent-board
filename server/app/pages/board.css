@@ -60,8 +60,15 @@ h1 { font-size: 24px; font-weight: 400; line-height: 1.3; text-wrap: balance; }
 .compact .speech { display: none; }
 .seat.brief .speech { position: absolute; top: 100%; width: 240px; max-width: none; visibility: hidden; opacity: 0; transition: opacity .2s ease; }
 .seat.brief .door:is(:hover, :focus-visible) ~ .speech { visibility: visible; opacity: 1; }
-.team { max-width: 180px; margin-top: 1px; padding: 0 6px; background: var(--page); font-size: 12px; line-height: 1.4; text-align: center; }
-.team b { display: block; overflow: hidden; font-weight: 400; white-space: nowrap; text-overflow: ellipsis; }
+.team { max-width: 190px; padding: 0 6px; background: var(--page); font-size: 12px; line-height: 1.4; text-align: center; }
+.team b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; text-wrap: balance; }
+.compact .team b { font-size: 11px; }
+.team { order: 1; margin-top: 10px; }
+.brief .label { order: 2; margin-top: 1px; font-weight: 400; }
+.enter { order: 3; }
+.speech { order: 4; }
+.team:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; border-radius: 2px; }
+.seat.chosen .team b { text-decoration: underline; text-underline-offset: 3px; }
 .team span { color: var(--muted); }
 .compact .team { max-width: 112px; font-size: 11px; }
 .compact .team span { display: none; }
@@ -84,6 +91,12 @@ aside { overflow: hidden auto; background: var(--card); border-left: 1px solid v
 #panel button { border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 #panel button:focus-visible { outline: none; border-radius: 2px; box-shadow: 0 0 0 2px rgba(28, 26, 22, .3); }
 #panel nav { position: sticky; z-index: 1; top: -24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -24px -20px 16px; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line); }
+#panel .tabs { justify-content: flex-start; gap: 20px; padding-bottom: 0; }
+#panel .tabs button { padding: 4px 0 10px; border-bottom: 2px solid transparent; color: var(--muted); font-size: 13px; }
+#panel .tabs button:is(:hover, [aria-selected="true"]) { color: var(--ink); }
+#panel .tabs button[aria-selected="true"] { border-color: var(--ink); }
+.tabs span { margin-left: 6px; color: var(--muted); }
+.dot.lead { background: var(--ink); border-radius: 1px; }
 #panel .back { position: relative; min-width: 0; padding: 4px 6px 4px 16px; margin-left: -4px; overflow: hidden; color: var(--support); font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }
 #panel .back:hover { color: var(--ink); }
 .back::before, .row[data-row]::after, .folding button::after { content: ""; position: absolute; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; }
@@ -109,7 +122,7 @@ h3 { display: flex; justify-content: space-between; margin-bottom: 4px; color: v
 .text b { display: block; font-weight: 500; }
 .gist { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .row:has(.waiting) .gist { -webkit-line-clamp: 4; }
-#panel .enter { margin-top: 10px; }
+#panel .enter { display: inline-block; margin-top: 10px; }
 .text b + .gist { color: var(--support); }
 .text small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 1px; color: var(--muted); font-size: 12px; }
 .question { padding: 14px 0; border-top: 1px solid var(--line); font-size: 13px; }

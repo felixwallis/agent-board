@@ -6,6 +6,7 @@ from app.board.briefing import load_team_status
 from app.board.tasks import add_tasks, finish_task, take_task
 from app.board.teams import join_team, respond_to_team, start_team
 from app.core.auth import verify_person
+from app.core.config import PERSON_TEAM_LIMIT
 from app.core.dependencies import get_dispatcher, get_notifier, get_session
 from app.core.requests import (
     AgentIdRequest,
@@ -19,13 +20,14 @@ from app.core.requests import (
     TextResponse,
 )
 from app.core.types import Person
-from app.db.teams import fetch_person_team
+from app.db.teams import fetch_person_team, fetch_person_teams
 from app.notify.notifiers import Notifier
 from app.utils.team_formatting import (
     render_task_finished,
     render_task_taken,
     render_tasks_added,
     render_team_joined,
+    render_team_list,
     render_team_start,
     render_team_status,
 )
@@ -54,6 +56,20 @@ def start(
     )
     return TeamResponse(
         team_id=team.team_id, text=render_team_start(team=team, lead=lead)
+    )
+
+
+@router.get("")
+def teams(
+    person: Annotated[Person, Depends(verify_person)],
+    session: Annotated[Session, Depends(get_session)],
+) -> TextResponse:
+    return TextResponse(
+        text=render_team_list(
+            teams=fetch_person_teams(
+                session=session, email=person.email, limit=PERSON_TEAM_LIMIT
+            )
+        )
     )
 
 

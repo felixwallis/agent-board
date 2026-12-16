@@ -22,7 +22,7 @@ from app.core.types import (
     TeamStatus,
 )
 from app.utils.gist import plain_text, question_gist, rest_of_summary
-from app.utils.links import session_link
+from app.utils.links import session_link, viewer_code
 from app.utils.pages import render_text
 
 PAGES_DIRECTORY = Path(__file__).parent.parent / "pages"
@@ -99,7 +99,11 @@ def build_team_hubs(
                 team=position,
                 lead="",
                 doing=find_lead_goal(status=status, email=email),
-                link=find_lead_link(status=status, email=email),
+                is_own=is_own(email=email, source=source),
+                link=find_own_link(
+                    agents=list_lead_sessions(status=status, email=email),
+                    source=source,
+                ),
             )
             for email in leads
         ),
@@ -112,7 +116,8 @@ def build_team_hubs(
                 team=position,
                 lead=find_lead(status=status, email=worker.email),
                 doing="",
-                link=session_link(agent=worker),
+                is_own=is_own(email=worker.email, source=source),
+                link=find_own_link(agents=(worker,), source=source),
             )
             for number, worker in enumerate(list_workers(status=status), 1)
             if worker.agent_id in working or worker.status == "active"
@@ -169,7 +174,8 @@ def build_person(email: str, source: BoardSource) -> BoardHub:
         team=-1,
         lead="",
         doing="" if agent is None else agent.goal,
-        link="" if agent is None else session_link(agent=agent),
+        is_own=is_own(email=email, source=source),
+        link=find_own_link(agents=(agent,) if agent else (), source=source),
     )
 
 
@@ -358,9 +364,14 @@ def find_lead_goal(status: TeamStatus, email: str) -> str:
     )
 
 
-def find_lead_link(status: TeamStatus, email: str) -> str:
-    sessions = list_lead_sessions(status=status, email=email)
-    return session_link(agent=sessions[0]) if sessions else ""
+def is_own(email: str, source: BoardSource) -> bool:
+    return viewer_code(email=email) == source.viewer
+
+
+def find_own_link(agents: tuple[AgentRecord, ...], source: BoardSource) -> str:
+    if not agents or not is_own(email=agents[0].email, source=source):
+        return ""
+    return session_link(agent=agents[0])
 
 
 def list_workers(status: TeamStatus) -> tuple[AgentRecord, ...]:

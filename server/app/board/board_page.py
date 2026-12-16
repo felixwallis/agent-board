@@ -26,8 +26,9 @@ def get_team_page(
     team_id: UUID,
     key: str,
     session: Annotated[Session, Depends(get_session)],
+    viewer: str = "",
 ) -> BoardPage:
-    if not team_link_is_valid(team_id=team_id, key=key):
+    if not team_link_is_valid(team_id=team_id, viewer=viewer, key=key):
         raise BoardException(message="Not found", status_code=404)
     always = datetime.fromtimestamp(0, tz=UTC)
     status = fetch_team_status(
@@ -57,6 +58,7 @@ def get_team_page(
                 limit=BOARD_MESSAGE_LIMIT,
             ),
             whole_board=False,
+            viewer=viewer,
             now=datetime.now().astimezone(),
         )
     )
@@ -66,8 +68,9 @@ def get_board_page(
     until: int,
     key: str,
     session: Annotated[Session, Depends(get_session)],
+    viewer: str = "",
 ) -> BoardPage:
-    if not board_link_is_valid(until=until, key=key):
+    if not board_link_is_valid(until=until, viewer=viewer, key=key):
         raise BoardException(message="Not found", status_code=404)
     if until < time.time():
         raise BoardException(
@@ -106,6 +109,7 @@ def get_board_page(
                 limit=BOARD_MESSAGE_LIMIT,
             ),
             whole_board=True,
+            viewer=viewer,
             now=now,
         )
     )

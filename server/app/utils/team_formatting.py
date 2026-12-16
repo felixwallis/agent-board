@@ -48,7 +48,9 @@ def render_team_briefing(status: TeamStatus, viewer: Viewer) -> str:
                 team_id=team.team_id, lead_agent_id=viewer.agent_id
             )
         )
-    sections.append(render_team_status(status=status))
+    sections.append(
+        render_team_status(status=status, viewer_email=viewer.email)
+    )
     return "\n\n".join(sections)
 
 
@@ -59,13 +61,13 @@ def render_worker_command(team_id: UUID, lead_agent_id: str) -> str:
     return f"Worker command:\n```bash\n{command}\n```\n{WORKER_PERMISSIONS}"
 
 
-def render_team_status(status: TeamStatus) -> str:
+def render_team_status(status: TeamStatus, viewer_email: str) -> str:
     team = status.team
     lines = [
         f'# Team "{team.name}" (team `{team.team_id}`)',
         f"Goal: {team.goal}",
         f"Tasks: {render_counts(counts=status.counts)}",
-        f"Team page: {team_link(team_id=team.team_id)}",
+        f"Team page: {team_link(team_id=team.team_id, email=viewer_email)}",
     ]
     if status.agents:
         lines.append("\n## Agents")
@@ -126,7 +128,7 @@ def render_team_start(team: TeamRecord, lead: AgentRecord) -> str:
         f"session is its lead.{invited} Pass the `team_id` to `post` and "
         f"`ask` for work on the team.\n\n{guidance}\n\n{command}\n\n"
         "Give the user this page too. It shows the tasks and who is working "
-        f"on them: {team_link(team_id=team.team_id)}"
+        f"on them: {team_link(team_id=team.team_id, email=team.owner_email)}"
     )
 
 

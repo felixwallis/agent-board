@@ -34,26 +34,46 @@ def details_link(question_id: UUID) -> str:
     return f"{SERVICE_URL}/q/{question_id}?key={signature}"
 
 
-def team_link_is_valid(team_id: UUID, key: str) -> bool:
+def viewer_code(email: str) -> str:
+    return sign_text(text=f"viewer/{email}", secret=LINK_SECRET)
+
+
+def page_text(page: str, viewer: str) -> str:
+    return f"{page}/{viewer}" if viewer else page
+
+
+def team_link_is_valid(team_id: UUID, viewer: str, key: str) -> bool:
     return signature_is_valid(
-        text=f"team/{team_id}", key=key, secret=LINK_SECRET
+        text=page_text(page=f"team/{team_id}", viewer=viewer),
+        key=key,
+        secret=LINK_SECRET,
     )
 
 
-def team_link(team_id: UUID) -> str:
-    signature = sign_text(text=f"team/{team_id}", secret=LINK_SECRET)
-    return f"{SERVICE_URL}/t/{team_id}?key={signature}"
+def team_link(team_id: UUID, email: str) -> str:
+    viewer = viewer_code(email=email)
+    signature = sign_text(
+        text=page_text(page=f"team/{team_id}", viewer=viewer),
+        secret=LINK_SECRET,
+    )
+    return f"{SERVICE_URL}/t/{team_id}?viewer={viewer}&key={signature}"
 
 
-def board_link_is_valid(until: int, key: str) -> bool:
+def board_link_is_valid(until: int, viewer: str, key: str) -> bool:
     return signature_is_valid(
-        text=f"board/{until}", key=key, secret=LINK_SECRET
+        text=page_text(page=f"board/{until}", viewer=viewer),
+        key=key,
+        secret=LINK_SECRET,
     )
 
 
-def board_link(until: int) -> str:
-    signature = sign_text(text=f"board/{until}", secret=LINK_SECRET)
-    return f"{SERVICE_URL}/board?until={until}&key={signature}"
+def board_link(until: int, email: str) -> str:
+    viewer = viewer_code(email=email)
+    signature = sign_text(
+        text=page_text(page=f"board/{until}", viewer=viewer),
+        secret=LINK_SECRET,
+    )
+    return f"{SERVICE_URL}/board?until={until}&viewer={viewer}&key={signature}"
 
 
 def session_link(agent: AgentRecord) -> str:

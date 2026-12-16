@@ -66,7 +66,8 @@ def status(
     fetch_person_team(session=session, team_id=team_id, email=person.email)
     return TextResponse(
         text=render_team_status(
-            status=load_team_status(session=session, team_id=team_id)
+            viewer_email=person.email,
+            status=load_team_status(session=session, team_id=team_id),
         )
     )
 

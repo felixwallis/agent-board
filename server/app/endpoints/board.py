@@ -107,8 +107,10 @@ def installs(
 
 @router.get("/board-link")
 def link(
-    _person: Annotated[Person, Depends(verify_person)],
+    person: Annotated[Person, Depends(verify_person)],
 ) -> TextResponse:
     return TextResponse(
-        text=board_link(until=int(time.time()) + BOARD_LINK_SECONDS)
+        text=board_link(
+            until=int(time.time()) + BOARD_LINK_SECONDS, email=person.email
+        )
     )

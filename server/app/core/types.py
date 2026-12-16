@@ -304,6 +304,7 @@ class BoardSource:
     questions: tuple[QuestionRecord, ...]
     notes: tuple[NoteRecord, ...]
     whole_board: bool
+    viewer: str
     now: datetime
 
 
@@ -323,6 +324,7 @@ class BoardHub:
     team: int
     lead: str
     doing: str
+    is_own: bool
     link: str
 
 

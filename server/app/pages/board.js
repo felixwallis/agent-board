@@ -960,7 +960,7 @@ function hubParts(hub) {
     ...(isLead && page.teams.length > 1 ? foldSection(`goal:${hub.id}`, "Team goal", 0, [element("p", "words", team.goal)]) : []),
   ];
   const head = viewHead([hub.label], hubFacts(hub));
-  if (hub.role !== "person" || hub.link) head.append(sessionLink(hub));
+  if (hub.is_own && (hub.role !== "person" || hub.link)) head.append(sessionLink(hub));
   return [head, ...(parts.length ? parts : [element("p", "none", "Nothing shared in the last 3 days.")])];
 }
 

@@ -337,7 +337,7 @@ function offerCommand(session, owner) {
 
 function makeSeat(hub) {
   const seat = element("div", "seat");
-  const initials = hub.label.split(" ").map((word) => word[0]).join("").slice(0, 2);
+  const initials = personOf(hub).split(" ").map((word) => word[0]).join("").slice(0, 2);
   const tile = hub.role === "worker" ? weave(hub) : element("div", "tile person", initials);
   if (hub.role !== "worker") tile.style.borderBottomColor = clothOf(hub)[0];
   const door = makeLink(hub, "door");
@@ -351,8 +351,17 @@ function makeSeat(hub) {
   return seat;
 }
 
+function personOf(hub) {
+  return hub.label.split(" · ")[0];
+}
+
+function isEarlier(hub) {
+  return hub.role === "person" && hub.state !== "running" && page.hubs.some((one) => one.id !== hub.id && personOf(one) === personOf(hub));
+}
+
 function stateLabel(hub, task) {
-  if (hub.role === "lead") return " · lead";
+  if (hub.role === "lead") return ` · lead${{ running: "", quiet: " · quiet", ended: " · away" }[hub.state]}`;
+  if (isEarlier(hub)) return " · earlier sessions";
   if (hub.state === "ended") return hub.role === "person" ? " · away" : " · ended";
   if (hub.state === "quiet") return " · quiet";
   return hub.role === "worker" && !task ? " · no task" : "";
@@ -826,7 +835,7 @@ function workingRows() {
     const facts = joined([timing(task), quiet, task.warning && "session ended"]);
     return makeRow({ kind: "hub", id: task.hub }, { dot: "dot claimed", title: task.worker, text: task.title, facts });
   });
-  const people = page.hubs.filter((hub) => hub.role === "person" && hub.doing && hub.state !== "ended");
+  const people = page.hubs.filter((hub) => hub.role === "person" && hub.doing && hub.state !== "ended" && !isEarlier(hub));
   return [...claimed, ...people.map((hub) => makeRow({ kind: "hub", id: hub.id }, { dot: "dot claimed", title: hub.label, text: hub.doing, facts: hub.state === "quiet" && "Quiet" }))];
 }
 
@@ -865,7 +874,7 @@ function teamParts(team) {
   return [
     head,
     ...section("Goal", 0, [clip(`goal:${team.id}`, element("p", "", team.goal), 3)]),
-    ...section("People", 0, leadsOf(team).map((hub) => makeRow({ kind: "hub", id: hub.id }, { dot: "dot lead", title: hub.label, text: hub.doing, facts: "Lead" }))),
+    ...section("People", 0, leadsOf(team).map((hub) => makeRow({ kind: "hub", id: hub.id }, { dot: "dot lead", title: hub.label, text: hub.doing, facts: joined(["Lead", { quiet: "quiet", ended: "away" }[hub.state]]) }))),
     ...section("Workers", 0, members.filter((hub) => hub.role === "worker").map(workerRow)),
     ...taskSections(tasks, team.counts, true),
     ...section("Conversations", 0, talkRows(talking)),
@@ -966,10 +975,11 @@ function fullText(html) {
 function hubFacts(hub) {
   const idle = hub.role === "worker" && !page.tasks.some((task) => task.hub === hub.id && isOnLine(task));
   const state = { running: idle ? " · no task" : "", quiet: " · quiet", ended: hub.role === "person" ? "Away" : " · session ended" }[hub.state];
+  if (isEarlier(hub)) return ["Earlier sessions"];
   if (hub.role === "person") return [state.replace(" · quiet", "Quiet")];
   const team = page.teams[hub.team];
   const name = page.teams.length > 1 ? goButton({ kind: "team", id: team.id }, "link", team.name) : team.name;
-  if (hub.role === "lead") return ["Leads ", name];
+  if (hub.role === "lead") return ["Leads ", name, { running: "", quiet: " · quiet", ended: " · away" }[hub.state]];
   return ["Works for ", goButton({ kind: "hub", id: hub.lead }, "link", hubOf(hub.lead).label), " on ", name, state];
 }
 
@@ -991,7 +1001,7 @@ function hubParts(hub) {
   const talking = talkKeys().filter((key) => key.split(",").includes(hub.id));
   const notes = page.messages.filter((message) => !message.receiver && message.sender === hub.id);
   const parts = [
-    ...section("Working on", 0, hub.doing ? [clip(`doing:${hub.id}`, element("p", "", hub.doing), 3)] : []),
+    ...section(hub.state === "running" ? "Working on" : "Last worked on", 0, hub.doing ? [clip(`doing:${hub.id}`, element("p", "", hub.doing), 3)] : []),
     ...section("Conversations", 0, talking.map((key) => hubTalkRow(key, hub.id))),
     ...(apart ? section("Team", 0, [teamRow(team)]) : section("Workers", 0, workers.map(workerRow))),
     ...(apart ? [] : taskSections(tasks, isLead ? team.counts : null, isLead)),
@@ -1189,7 +1199,7 @@ function plural(count, word) {
 
 function drawHeader() {
   const workers = page.hubs.filter((hub) => hub.role === "worker" && hub.state !== "ended").length;
-  const people = new Set(page.hubs.map((hub) => hub.label.split(" · ")[0])).size;
+  const people = new Set(page.hubs.map(personOf)).size;
   const done = page.teams.reduce((sum, team) => sum + team.counts.done, 0);
   const all = page.teams.reduce((sum, team) => sum + total(team.counts), 0);
   const facts = [

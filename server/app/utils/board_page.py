@@ -50,7 +50,8 @@ def build_board_page(source: BoardSource) -> BoardPage:
         )
     )
     people = find_people(source=source)
-    places = find_places(source=source, team_hubs=team_hubs, people=people)
+    places = find_places(source=source, team_hubs=team_hubs)
+    messages = build_messages(source=source, people=people, places=places)
     return BoardPage(
         title=source.title,
         whole_board=source.whole_board,
@@ -67,9 +68,15 @@ def build_board_page(source: BoardSource) -> BoardPage:
         hubs=(
             *team_hubs,
             *(
+                build_solo(agent=agent, source=source)
+                for agent in source.solo_agents
+                if is_running(agent=agent, source=source)
+            ),
+            *(
                 build_person(email=email, source=source)
-                for email, place in people.items()
-                if place == person_id(email=email)
+                for email in find_people_to_show(
+                    people=people, messages=messages
+                )
             ),
         ),
         tasks=tuple(
@@ -79,7 +86,7 @@ def build_board_page(source: BoardSource) -> BoardPage:
             for position, status in enumerate(source.statuses)
             for task in sorted(status.tasks, key=task_position)
         ),
-        messages=build_messages(source=source, people=people, places=places),
+        messages=messages,
     )
 
 
@@ -98,7 +105,9 @@ def build_team_hubs(
                 id=lead_id(status=status, email=email),
                 role="lead",
                 label=person_name(email=email),
-                state="running",
+                state=find_lead_state(
+                    status=status, email=email, now=source.now
+                ),
                 team=position,
                 lead="",
                 doing=find_lead_goal(status=status, email=email),
@@ -131,8 +140,12 @@ def build_team_hubs(
 
 def is_present(worker: AgentRecord, source: BoardSource) -> bool:
     if source.whole_board:
-        return agent_state(agent=worker, now=source.now) == "running"
+        return is_running(agent=worker, source=source)
     return worker.status == "active"
+
+
+def is_running(agent: AgentRecord, source: BoardSource) -> bool:
+    return agent_state(agent=agent, now=source.now) == "running"
 
 
 def find_people(source: BoardSource) -> dict[str, str]:
@@ -140,6 +153,11 @@ def find_people(source: BoardSource) -> dict[str, str]:
     for status in source.statuses:
         for email in list_leads(status=status):
             people.setdefault(email, lead_id(status=status, email=email))
+    for agent in source.solo_agents:
+        if is_running(agent=agent, source=source):
+            people.setdefault(
+                agent.email, agent_hub_id(agent_id=agent.agent_id)
+            )
     others = [
         *(agent.email for agent in source.solo_agents),
         *(question.asker_email for question in source.questions),
@@ -151,14 +169,32 @@ def find_people(source: BoardSource) -> dict[str, str]:
     return people
 
 
+def find_people_to_show(
+    people: dict[str, str], messages: tuple[BoardMessage, ...]
+) -> tuple[str, ...]:
+    talking = {
+        place
+        for message in messages
+        for place in (message.sender, message.receiver)
+    }
+    return tuple(
+        email
+        for email, place in people.items()
+        if person_id(email=email) in {place, *talking}
+    )
+
+
 def find_places(
-    source: BoardSource,
-    team_hubs: tuple[BoardHub, ...],
-    people: dict[str, str],
+    source: BoardSource, team_hubs: tuple[BoardHub, ...]
 ) -> dict[str, str]:
     shown = {hub.id for hub in team_hubs}
     places = {
-        agent.agent_id: people[agent.email] for agent in source.solo_agents
+        agent.agent_id: (
+            agent_hub_id(agent_id=agent.agent_id)
+            if is_running(agent=agent, source=source)
+            else person_id(email=agent.email)
+        )
+        for agent in source.solo_agents
     }
     for status in source.statuses:
         for member in status.agents:
@@ -172,9 +208,29 @@ def find_places(
     return places
 
 
+def build_solo(agent: AgentRecord, source: BoardSource) -> BoardHub:
+    return BoardHub(
+        id=agent_hub_id(agent_id=agent.agent_id),
+        role="person",
+        label=f"{person_name(email=agent.email)} · solo",
+        state="running",
+        team=-1,
+        lead="",
+        doing=agent.goal,
+        is_own=is_own(email=agent.email, source=source),
+        link=find_own_link(agents=(agent,), source=source),
+    )
+
+
 def build_person(email: str, source: BoardSource) -> BoardHub:
     agent = next(
-        (agent for agent in source.solo_agents if agent.email == email), None
+        (
+            agent
+            for agent in source.solo_agents
+            if agent.email == email
+            and not is_running(agent=agent, source=source)
+        ),
+        None,
     )
     return BoardHub(
         id=person_id(email=email),
@@ -360,6 +416,11 @@ def list_lead_sessions(
             reverse=True,
         )
     )
+
+
+def find_lead_state(status: TeamStatus, email: str, now: datetime) -> HubState:
+    sessions = list_lead_sessions(status=status, email=email)
+    return agent_state(agent=sessions[0], now=now) if sessions else "ended"
 
 
 def find_lead_goal(status: TeamStatus, email: str) -> str:

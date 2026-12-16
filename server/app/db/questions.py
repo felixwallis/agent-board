@@ -72,6 +72,7 @@ def save_stand_in_answer(
     row = fetch_question_row(session=session, question_id=question_id)
     row.status = "answered"
     row.answer = answer.answer
+    row.recipient_agent_id = answer.agent_id
     row.summary = answer.summary
     row.answered_by = "stand_in"
     row.sources = list(answer.sources)
@@ -229,6 +230,7 @@ def to_question_record(row: Questions) -> QuestionRecord:
         asker_email=row.asker_email,
         asker_agent_id=row.asker_agent_id,
         recipient_email=row.recipient_email,
+        recipient_agent_id=row.recipient_agent_id,
         repo=row.repo,
         text=row.text,
         blocking=row.blocking,
@@ -245,4 +247,28 @@ def to_question_record(row: Questions) -> QuestionRecord:
             for message in row.messages
         ),
         team_id=row.team_id,
+        created_at=row.created_at,
+        answered_at=row.answered_at,
     )
+
+
+def fetch_board_questions(
+    session: Session,
+    since: datetime,
+    team_id: UUID | None,
+    agent_ids: tuple[str, ...],
+    limit: int,
+) -> tuple[QuestionRecord, ...]:
+    query = select(Questions).where(Questions.created_at >= since)
+    if team_id is not None:
+        query = query.where(
+            or_(
+                Questions.team_id == team_id,
+                Questions.asker_agent_id.in_(agent_ids),
+                Questions.recipient_agent_id.in_(agent_ids),
+            )
+        )
+    rows = session.scalars(
+        query.order_by(Questions.created_at.desc()).limit(limit)
+    )
+    return tuple(to_question_record(row=row) for row in rows)

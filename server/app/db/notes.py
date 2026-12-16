@@ -83,3 +83,17 @@ def fetch_org_notes(
         for row in rows
         if row.note_id not in exclude_ids
     )
+
+
+def fetch_board_notes(
+    session: Session, since: datetime, team_id: UUID | None, limit: int
+) -> tuple[NoteRecord, ...]:
+    query = (
+        select(Notes)
+        .where(Notes.created_at >= since)
+        .where(Notes.kind.not_in(("finding", "blocker")))
+    )
+    if team_id is not None:
+        query = query.where(Notes.team_id == team_id)
+    rows = session.scalars(query.order_by(Notes.created_at.desc()).limit(limit))
+    return tuple(to_note_record(row=row) for row in rows)

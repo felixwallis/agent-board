@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 
 DEPLOYED_BOARD_URL = "https://agent-board-ka7b6hhlha-nw.a.run.app"
@@ -11,6 +12,19 @@ AGENT_ID = os.getenv("CLAUDE_CODE_SESSION_ID") or os.getenv(
 TEAM_ID = os.getenv("AGENT_BOARD_TEAM", "")
 TEAM_ROLE = os.getenv("AGENT_BOARD_ROLE", "worker")
 PARENT_AGENT_ID = os.getenv("AGENT_BOARD_PARENT", "")
+
+
+def read_web_session_id() -> str:
+    raw = os.getenv("CLAUDE_CODE_REMOTE_SESSION_ID") or os.getenv(
+        "CLAUDE_CODE_BRIDGE_SESSION_ID", ""
+    )
+    session_id = re.sub(r"^cse_", "session_", raw)
+    if not re.fullmatch(r"session_[A-Za-z0-9]+", session_id):
+        return ""
+    return session_id
+
+
+WEB_SESSION_ID = read_web_session_id()
 
 CLAUDE_CODE = "claude-code"
 ANTIGRAVITY = "antigravity"

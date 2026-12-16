@@ -1,0 +1,412 @@
+import hashlib
+import html
+import json
+from dataclasses import asdict
+from datetime import datetime, timedelta
+from pathlib import Path
+from string import Template
+
+from app.core.config import ACTIVE_WINDOW_SECONDS, BOARD_MESSAGE_LIMIT
+from app.core.types import (
+    AgentRecord,
+    BoardHub,
+    BoardMessage,
+    BoardPage,
+    BoardSource,
+    BoardTask,
+    BoardTeam,
+    HubState,
+    NoteRecord,
+    QuestionRecord,
+    TaskRecord,
+    TeamStatus,
+)
+from app.utils.gist import plain_text, question_gist, rest_of_summary
+from app.utils.links import session_link
+from app.utils.pages import render_text
+
+PAGES_DIRECTORY = Path(__file__).parent.parent / "pages"
+BOARD_TEMPLATE = Template((PAGES_DIRECTORY / "board.html").read_text())
+BOARD_STYLE = (PAGES_DIRECTORY / "board.css").read_text()
+BOARD_SCRIPT = (PAGES_DIRECTORY / "board.js").read_text()
+
+
+def render_board_page(page: BoardPage) -> str:
+    return BOARD_TEMPLATE.substitute(
+        title=html.escape(page.title),
+        style=BOARD_STYLE,
+        script=BOARD_SCRIPT,
+        data=json.dumps(asdict(page)).replace("<", "\\u003c"),
+    )
+
+
+def build_board_page(source: BoardSource) -> BoardPage:
+    team_hubs = tuple(
+        hub
+        for position, status in enumerate(source.statuses)
+        for hub in build_team_hubs(
+            status=status, position=position, source=source
+        )
+    )
+    people = find_people(source=source)
+    places = find_places(source=source, team_hubs=team_hubs, people=people)
+    return BoardPage(
+        title=source.title,
+        whole_board=source.whole_board,
+        teams=tuple(
+            BoardTeam(
+                name=status.team.name,
+                goal=status.team.goal,
+                counts=status.counts,
+            )
+            for status in source.statuses
+        ),
+        hubs=(
+            *team_hubs,
+            *(
+                build_person(email=email, source=source)
+                for email, place in people.items()
+                if place == person_id(email=email)
+            ),
+        ),
+        tasks=tuple(
+            build_task(
+                task=task, position=position, places=places, source=source
+            )
+            for position, status in enumerate(source.statuses)
+            for task in sorted(status.tasks, key=task_position)
+        ),
+        messages=build_messages(source=source, people=people, places=places),
+    )
+
+
+def build_team_hubs(
+    status: TeamStatus, position: int, source: BoardSource
+) -> tuple[BoardHub, ...]:
+    leads = list_leads(status=status)
+    working = {
+        task.claimed_by_agent_id
+        for task in status.tasks
+        if not source.whole_board or task.status == "claimed"
+    }
+    return (
+        *(
+            BoardHub(
+                id=lead_id(status=status, email=email),
+                role="lead",
+                label=person_name(email=email),
+                state="running",
+                team=position,
+                lead="",
+                doing=find_lead_goal(status=status, email=email),
+                link=find_lead_link(status=status, email=email),
+            )
+            for email in leads
+        ),
+        *(
+            BoardHub(
+                id=agent_hub_id(agent_id=worker.agent_id),
+                role="worker",
+                label=worker_label(worker=worker, number=number),
+                state=agent_state(agent=worker, now=source.now),
+                team=position,
+                lead=find_lead(status=status, email=worker.email),
+                doing="",
+                link=session_link(agent=worker),
+            )
+            for number, worker in enumerate(list_workers(status=status), 1)
+            if worker.agent_id in working or worker.status == "active"
+        ),
+    )
+
+
+def find_people(source: BoardSource) -> dict[str, str]:
+    people: dict[str, str] = {}
+    for status in source.statuses:
+        for email in list_leads(status=status):
+            people.setdefault(email, lead_id(status=status, email=email))
+    others = [
+        *(agent.email for agent in source.solo_agents),
+        *(question.asker_email for question in source.questions),
+        *(question.recipient_email for question in source.questions),
+        *(note.email for note in source.notes),
+    ]
+    for email in others:
+        people.setdefault(email, person_id(email=email))
+    return people
+
+
+def find_places(
+    source: BoardSource,
+    team_hubs: tuple[BoardHub, ...],
+    people: dict[str, str],
+) -> dict[str, str]:
+    shown = {hub.id for hub in team_hubs}
+    places = {
+        agent.agent_id: people[agent.email] for agent in source.solo_agents
+    }
+    for status in source.statuses:
+        for member in status.agents:
+            agent = member.agent
+            hub = agent_hub_id(agent_id=agent.agent_id)
+            places[agent.agent_id] = (
+                hub
+                if hub in shown
+                else find_lead(status=status, email=agent.email)
+            )
+    return places
+
+
+def build_person(email: str, source: BoardSource) -> BoardHub:
+    agent = next(
+        (agent for agent in source.solo_agents if agent.email == email), None
+    )
+    return BoardHub(
+        id=person_id(email=email),
+        role="person",
+        label=person_name(email=email),
+        state=person_state(agent=agent, source=source),
+        team=-1,
+        lead="",
+        doing="" if agent is None else agent.goal,
+        link="" if agent is None else session_link(agent=agent),
+    )
+
+
+def person_state(agent: AgentRecord | None, source: BoardSource) -> HubState:
+    if agent is not None:
+        return agent_state(agent=agent, now=source.now)
+    return "ended" if source.whole_board else "running"
+
+
+def build_task(
+    task: TaskRecord,
+    position: int,
+    places: dict[str, str],
+    source: BoardSource,
+) -> BoardTask:
+    status = source.statuses[position]
+    workers = list_workers(status=status)
+    worker = next(
+        (
+            worker_label(worker=worker, number=number)
+            for number, worker in enumerate(workers, 1)
+            if worker.agent_id == task.claimed_by_agent_id
+        ),
+        person_name(email=task.claimed_by_email),
+    )
+    running = {agent.agent_id for agent in workers if agent.status == "active"}
+    has_left = (
+        task.status == "claimed" and task.claimed_by_agent_id not in running
+    )
+    result = "" if source.whole_board else task.result
+    detail = "" if source.whole_board else task.detail
+    moment = task.finished_at or task.claimed_at
+    return BoardTask(
+        id=str(task.task_id),
+        title=task.title,
+        status=task.status,
+        team=position,
+        hub=places.get(
+            task.claimed_by_agent_id,
+            find_lead(status=status, email=task.created_by_email),
+        ),
+        worker=worker,
+        moment=moment.isoformat() if moment else "",
+        reason=result if task.status == "blocked" else "",
+        warning=(
+            "This worker’s session ended before it finished."
+            if has_left
+            else ""
+        ),
+        result=render_text(text=result) if result else "",
+        detail=render_text(text=detail) if detail else "",
+    )
+
+
+def build_messages(
+    source: BoardSource, people: dict[str, str], places: dict[str, str]
+) -> tuple[BoardMessage, ...]:
+    messages = [
+        *(
+            build_question(
+                question=question,
+                sender=places.get(
+                    question.asker_agent_id, people[question.asker_email]
+                ),
+                receiver=places.get(
+                    question.recipient_agent_id,
+                    people[question.recipient_email],
+                ),
+            )
+            for question in source.questions
+        ),
+        *(
+            build_note(
+                note=note, sender=places.get(note.agent_id, people[note.email])
+            )
+            for note in source.notes
+        ),
+    ]
+    latest = sorted(
+        messages,
+        key=lambda message: datetime.fromisoformat(message.moment),
+        reverse=True,
+    )
+    return tuple(latest[:BOARD_MESSAGE_LIMIT])
+
+
+def build_question(
+    question: QuestionRecord, sender: str, receiver: str
+) -> BoardMessage:
+    recipient = person_name(email=question.recipient_email)
+    gist = question_gist(question=question, recipient=recipient)
+    is_waiting = question.status == "escalated"
+    answer = question.answer or question.stand_in_guess
+    replies = "\n\n".join(
+        f"**{person_name(email=message.author_email)}:** {message.text}"
+        for message in question.messages
+        if message.text != question.answer
+    )
+    return BoardMessage(
+        id=str(question.question_id),
+        sender=sender,
+        receiver=receiver,
+        text=question.text,
+        outcome=question_outcome(question=question),
+        answered=question.status == "answered",
+        moment=(question.answered_at or question.created_at).isoformat(),
+        asked=render_text(text=question.text),
+        waiting_for=recipient if is_waiting else "",
+        gist=gist,
+        background=(
+            rest_of_summary(summary=question.summary, gist=gist)
+            if is_waiting
+            else ""
+        ),
+        answer=(
+            render_text(text=answer) if plain_text(text=answer) != gist else ""
+        ),
+        replies=render_text(text=replies) if replies else "",
+    )
+
+
+def build_note(note: NoteRecord, sender: str) -> BoardMessage:
+    return BoardMessage(
+        id=str(note.note_id),
+        sender=sender,
+        receiver="",
+        text=note.text,
+        outcome="",
+        answered=False,
+        moment=note.created_at.isoformat(),
+        asked=render_text(text=note.text),
+        waiting_for="",
+        gist="",
+        background="",
+        answer="",
+        replies="",
+    )
+
+
+def question_outcome(question: QuestionRecord) -> str:
+    recipient = person_name(email=question.recipient_email)
+    if question.status == "escalated":
+        return f"Waiting for {recipient}"
+    if question.status == "pending":
+        return f"{recipient}’s stand-in is answering"
+    if question.answered_by == "human":
+        return f"{recipient} answered"
+    return f"{recipient}’s stand-in answered"
+
+
+def list_leads(status: TeamStatus) -> tuple[str, ...]:
+    emails = [
+        member.agent.email
+        for member in status.agents
+        if member.agent.role == "lead"
+    ]
+    return tuple(dict.fromkeys([status.team.owner_email, *emails]))
+
+
+def list_lead_sessions(
+    status: TeamStatus, email: str
+) -> tuple[AgentRecord, ...]:
+    sessions = [
+        member.agent
+        for member in status.agents
+        if member.agent.role == "lead" and member.agent.email == email
+    ]
+    return tuple(
+        sorted(
+            sessions,
+            key=lambda agent: (agent.status == "active", agent.updated_at),
+            reverse=True,
+        )
+    )
+
+
+def find_lead_goal(status: TeamStatus, email: str) -> str:
+    sessions = list_lead_sessions(status=status, email=email)
+    return next(
+        (
+            agent.goal
+            for agent in sessions
+            if agent.goal and agent.status == "active"
+        ),
+        "",
+    )
+
+
+def find_lead_link(status: TeamStatus, email: str) -> str:
+    sessions = list_lead_sessions(status=status, email=email)
+    return session_link(agent=sessions[0]) if sessions else ""
+
+
+def list_workers(status: TeamStatus) -> tuple[AgentRecord, ...]:
+    return tuple(
+        member.agent
+        for member in status.agents
+        if member.agent.role == "worker"
+    )
+
+
+def find_lead(status: TeamStatus, email: str) -> str:
+    leads = list_leads(status=status)
+    return lead_id(status=status, email=email if email in leads else leads[0])
+
+
+def lead_id(status: TeamStatus, email: str) -> str:
+    return hash_id(text=f"lead/{status.team.team_id}/{email}")
+
+
+def person_id(email: str) -> str:
+    return hash_id(text=f"person/{email}")
+
+
+def agent_hub_id(agent_id: str) -> str:
+    return hash_id(text=f"agent/{agent_id}")
+
+
+def hash_id(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def worker_label(worker: AgentRecord, number: int) -> str:
+    return f"{person_name(email=worker.email)} · worker {number}"
+
+
+def agent_state(agent: AgentRecord, now: datetime) -> HubState:
+    if agent.status == "idle":
+        return "ended"
+    quiet_after = timedelta(seconds=ACTIVE_WINDOW_SECONDS)
+    return "quiet" if now - agent.updated_at > quiet_after else "running"
+
+
+def person_name(email: str) -> str:
+    words = email.partition("@")[0].replace("_", ".").split(".")
+    return " ".join(word.capitalize() for word in words if word)
+
+
+def task_position(task: TaskRecord) -> tuple[datetime, str]:
+    return task.created_at, str(task.task_id)

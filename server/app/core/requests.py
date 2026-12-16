@@ -8,6 +8,8 @@ from app.core.config import (
 from app.core.types import AgentRole, NoteKind
 from pydantic import BaseModel, Field
 
+WEB_SESSION_ID_PATTERN = r"^(session_[A-Za-z0-9]+)?$"
+
 
 class AgentIdRequest(BaseModel):
     agent_id: str = Field(min_length=1, max_length=200)
@@ -18,6 +20,9 @@ class AgentPlaceRequest(AgentIdRequest):
     branch: str = Field(default="", max_length=300)
     client: str = Field(default="", max_length=50)
     model: str = Field(default="", max_length=100)
+    web_session_id: str = Field(
+        default="", max_length=200, pattern=WEB_SESSION_ID_PATTERN
+    )
 
 
 class AgentStartRequest(AgentPlaceRequest):

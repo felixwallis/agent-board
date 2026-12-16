@@ -5,6 +5,7 @@ from app.core.types import (
     ConnectionRecord,
     NoteRecord,
     OrgContextRecord,
+    PersonHistory,
     PluginInstallRecord,
     QuestionRecord,
     SearchHit,
@@ -168,6 +169,22 @@ def render_agents(agents: tuple[AgentRecord, ...]) -> str:
     if not agents:
         return "(none)"
     return "\n\n".join(render_agent(agent=agent) for agent in agents)
+
+
+def render_sessions(history: PersonHistory) -> str:
+    lines = [
+        *(
+            f"- `{agent.agent_id}` ({agent.role}): "
+            f"{agent.goal or 'goal not summarised yet'}"
+            for agent in history.agents
+        ),
+        *(
+            f"- `{worker.agent.agent_id}` (worker): "
+            f"{'; '.join(worker.task_titles) or 'no tasks yet'}"
+            for worker in history.workers
+        ),
+    ]
+    return "\n".join(lines) or "(none)"
 
 
 def render_agent(agent: AgentRecord) -> str:

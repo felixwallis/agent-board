@@ -27,6 +27,7 @@ from agent_board.core.settings import (
     TEAM_ID,
     TEAM_ROLE,
     TRANSCRIPT_TAIL_MAX_CHARACTERS,
+    WEB_SESSION_ID,
 )
 from agent_board.core.transcript import read_transcript_tail
 from agent_board.core.updates import PluginUpdate, find_plugin_update
@@ -203,6 +204,7 @@ def agent_place(
         "branch": state.branch,
         "client": hook_input.client,
         "model": hook_input.model,
+        "web_session_id": WEB_SESSION_ID,
     }
 
 

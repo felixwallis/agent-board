@@ -195,6 +195,14 @@ def team_status(team_id: str) -> str:
     )
 
 
+@server.tool(
+    description="Get a link to the live board page: everyone's teams, who is "
+    "on which task, and the messages between agents."
+)
+def board_page() -> str:
+    return read_text(body=get_from_board(path="/api/board-link", params={}))
+
+
 def split_task(text: str) -> dict[str, str]:
     title, _, detail = text.strip().partition("\n")
     if not title.strip():

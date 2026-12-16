@@ -1,5 +1,5 @@
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from app.answering.checkout import checkout_repository, choose_branch
@@ -9,6 +9,7 @@ from app.core.config import (
     GIT_LOG_LINES,
     HISTORY_AGENT_LIMIT,
     HISTORY_NOTE_LIMIT,
+    HISTORY_WORKER_LIMIT,
     STAND_IN_TEAM_NOTE_LIMIT,
 )
 from app.core.types import (
@@ -59,6 +60,7 @@ def answer_question(question_id: UUID, context: AnsweringContext) -> None:
             email=question.recipient_email,
             repo=question.repo,
             agent_limit=HISTORY_AGENT_LIMIT,
+            worker_limit=HISTORY_WORKER_LIMIT,
             note_limit=HISTORY_NOTE_LIMIT,
         )
         team = fetch_team_view(
@@ -84,6 +86,7 @@ def answer_question(question_id: UUID, context: AnsweringContext) -> None:
             needs_human=True,
             reason=f"The stand-in failed: {error.message}",
             sources=(),
+            agent_id="",
         )
     if answer.needs_human:
         hand_to_person(question=question, answer=answer, context=context)
@@ -105,13 +108,18 @@ def run_stand_in(
         clone_depth=CLONE_DEPTH,
         log_lines=GIT_LOG_LINES,
     ) as checkout:
-        return StandInModel.generate(
+        answer = StandInModel.generate(
             question=question,
             history=history,
             checkout=checkout,
             team=team,
             asker=asker,
         )
+    known = {
+        *(agent.agent_id for agent in history.agents),
+        *(worker.agent.agent_id for worker in history.workers),
+    }
+    return answer if answer.agent_id in known else replace(answer, agent_id="")
 
 
 def hand_to_person(

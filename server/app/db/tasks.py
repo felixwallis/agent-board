@@ -175,5 +175,6 @@ def to_task_record(row: Tasks) -> TaskRecord:
         claimed_by_email=row.claimed_by_email,
         result=row.result,
         created_at=row.created_at,
+        claimed_at=row.claimed_at,
         finished_at=row.finished_at,
     )

@@ -44,6 +44,9 @@ class Agents(Base):
     status: Mapped[AgentStatus] = mapped_column(String, default="active")
     client: Mapped[str] = mapped_column(String, default="", server_default="")
     model: Mapped[str] = mapped_column(String, default="", server_default="")
+    web_session_id: Mapped[str] = mapped_column(
+        String, default="", server_default=""
+    )
     team_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("teams.team_id"), nullable=True, index=True
     )
@@ -99,6 +102,9 @@ class Questions(Base):
         String, default="", server_default=""
     )
     recipient_email: Mapped[str] = mapped_column(String, index=True)
+    recipient_agent_id: Mapped[str] = mapped_column(
+        String, default="", server_default=""
+    )
     repo: Mapped[str] = mapped_column(String)
     text: Mapped[str] = mapped_column(Text)
     blocking: Mapped[bool] = mapped_column(Boolean, default=False)

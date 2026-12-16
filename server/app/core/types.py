@@ -8,6 +8,8 @@ type NoteKind = Literal["note", "goal", "finding", "decision", "blocker"]
 type AgentStatus = Literal["active", "idle"]
 type AgentRole = Literal["solo", "lead", "worker"]
 type TaskStatus = Literal["open", "claimed", "done", "blocked"]
+type HubState = Literal["running", "quiet", "ended"]
+type HubRole = Literal["lead", "worker", "person"]
 type QuestionStatus = Literal["pending", "answered", "escalated"]
 type Answerer = Literal["stand_in", "human"]
 type ConnectionKind = Literal["related", "conflict"]
@@ -39,6 +41,7 @@ class AgentRecord:
     updated_at: datetime
     client: str
     model: str
+    web_session_id: str
     team_id: UUID | None
     role: AgentRole
     parent_agent_id: str
@@ -91,6 +94,7 @@ class QuestionRecord:
     asker_email: str
     asker_agent_id: str
     recipient_email: str
+    recipient_agent_id: str
     repo: str
     text: str
     blocking: bool
@@ -104,11 +108,20 @@ class QuestionRecord:
     slack_thread_ts: str
     messages: tuple[ThreadMessage, ...]
     team_id: UUID | None
+    created_at: datetime
+    answered_at: datetime | None
+
+
+@dataclass(frozen=True)
+class WorkerHistory:
+    agent: AgentRecord
+    task_titles: tuple[str, ...]
 
 
 @dataclass(frozen=True)
 class PersonHistory:
     agents: tuple[AgentRecord, ...]
+    workers: tuple[WorkerHistory, ...]
     notes: tuple[NoteRecord, ...]
 
 
@@ -128,6 +141,7 @@ class StandInAnswer:
     needs_human: bool
     reason: str
     sources: tuple[str, ...]
+    agent_id: str
 
 
 @dataclass(frozen=True)
@@ -246,6 +260,7 @@ class TaskRecord:
     claimed_by_email: str
     result: str
     created_at: datetime
+    claimed_at: datetime | None
     finished_at: datetime | None
 
 
@@ -279,6 +294,78 @@ class TeamStatus:
     agents: tuple[TeamAgentRecord, ...]
     counts: TaskCounts
     tasks: tuple[TaskRecord, ...]
+
+
+@dataclass(frozen=True)
+class BoardSource:
+    title: str
+    statuses: tuple[TeamStatus, ...]
+    solo_agents: tuple[AgentRecord, ...]
+    questions: tuple[QuestionRecord, ...]
+    notes: tuple[NoteRecord, ...]
+    whole_board: bool
+    now: datetime
+
+
+@dataclass(frozen=True)
+class BoardTeam:
+    name: str
+    goal: str
+    counts: TaskCounts
+
+
+@dataclass(frozen=True)
+class BoardHub:
+    id: str
+    role: HubRole
+    label: str
+    state: HubState
+    team: int
+    lead: str
+    doing: str
+    link: str
+
+
+@dataclass(frozen=True)
+class BoardTask:
+    id: str
+    title: str
+    status: TaskStatus
+    team: int
+    hub: str
+    worker: str
+    moment: str
+    reason: str
+    warning: str
+    result: str
+    detail: str
+
+
+@dataclass(frozen=True)
+class BoardMessage:
+    id: str
+    sender: str
+    receiver: str
+    text: str
+    outcome: str
+    answered: bool
+    moment: str
+    asked: str
+    waiting_for: str
+    gist: str
+    background: str
+    answer: str
+    replies: str
+
+
+@dataclass(frozen=True)
+class BoardPage:
+    title: str
+    whole_board: bool
+    teams: tuple[BoardTeam, ...]
+    hubs: tuple[BoardHub, ...]
+    tasks: tuple[BoardTask, ...]
+    messages: tuple[BoardMessage, ...]
 
 
 @dataclass(frozen=True)

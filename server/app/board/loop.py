@@ -1,5 +1,5 @@
 from app.core.config import STOP_NUDGE_LIMIT, TEAM_NOTE_LIMIT
-from app.core.types import AgentRecord, NoteDraft
+from app.core.types import NoteDraft
 from app.db.agents import fetch_agent, save_stop_nudges
 from app.db.notes import save_note
 from app.db.tasks import count_tasks, fetch_held_task, save_release
@@ -13,7 +13,12 @@ def decide_next_step(session: Session, agent_id: str) -> str:
     if agent is None or agent.role != "worker" or agent.team_id is None:
         return ""
     if agent.stop_nudges >= STOP_NUDGE_LIMIT:
-        give_up(session=session, agent=agent)
+        release_held_task(
+            session=session,
+            agent_id=agent_id,
+            reason=f"the worker stopped {STOP_NUDGE_LIMIT} times without "
+            "finishing it",
+        )
         return ""
     held = fetch_held_task(session=session, agent_id=agent_id)
     if held is not None:
@@ -39,9 +44,12 @@ def decide_next_step(session: Session, agent_id: str) -> str:
     )
 
 
-def give_up(session: Session, agent: AgentRecord) -> None:
-    released = save_release(session=session, agent_id=agent.agent_id)
-    save_stop_nudges(session=session, agent_id=agent.agent_id, count=0)
+def release_held_task(session: Session, agent_id: str, reason: str) -> None:
+    agent = fetch_agent(session=session, agent_id=agent_id)
+    if agent is None:
+        return
+    released = save_release(session=session, agent_id=agent_id)
+    save_stop_nudges(session=session, agent_id=agent_id, count=0)
     if released is None:
         return
     save_note(
@@ -52,8 +60,7 @@ def give_up(session: Session, agent: AgentRecord) -> None:
             repo=agent.repo,
             branch=agent.branch,
             kind="note",
-            text=f'Put "{released.title}" back in the queue: the worker '
-            f"stopped {STOP_NUDGE_LIMIT} times without finishing it.",
+            text=f'Put "{released.title}" back in the queue: {reason}.',
             team_id=agent.team_id,
         ),
     )

@@ -16,8 +16,16 @@ STAND_IN_OUTPUT_SCHEMA = {
         "needs_human": {"type": "boolean"},
         "reason": {"type": "string"},
         "sources": {"type": "array", "items": {"type": "string"}},
+        "agent_id": {"type": "string"},
     },
-    "required": ["answer", "summary", "needs_human", "reason", "sources"],
+    "required": [
+        "answer",
+        "summary",
+        "needs_human",
+        "reason",
+        "sources",
+        "agent_id",
+    ],
     "additionalProperties": False,
 }
 
@@ -30,12 +38,15 @@ def parse_stand_in_answer(output: object) -> StandInAnswer:
     needs_human = output.get("needs_human")
     reason = output.get("reason")
     sources = output.get("sources")
+    agent_id = output.get("agent_id")
     if not isinstance(answer, str) or not answer.strip():
         raise BoardException(message="The stand-in returned no answer")
     if not isinstance(summary, str) or not summary.strip():
         raise BoardException(message="The stand-in returned no summary")
     if not isinstance(needs_human, bool) or not isinstance(reason, str):
         raise BoardException(message="The stand-in output has bad fields")
+    if not isinstance(agent_id, str):
+        raise BoardException(message="The stand-in named no session")
     if not isinstance(sources, list) or not all(
         isinstance(source, str) for source in sources
     ):
@@ -46,6 +57,7 @@ def parse_stand_in_answer(output: object) -> StandInAnswer:
         needs_human=needs_human,
         reason=reason.strip(),
         sources=tuple(sources),
+        agent_id=agent_id.strip(),
     )
 
 

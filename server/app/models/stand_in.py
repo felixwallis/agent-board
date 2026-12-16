@@ -17,7 +17,11 @@ from app.core.types import (
     StandInAnswer,
     TeamView,
 )
-from app.utils.formatting import render_agents, render_notes
+from app.utils.formatting import (
+    render_agents,
+    render_notes,
+    render_sessions,
+)
 from app.utils.parsing import STAND_IN_OUTPUT_SCHEMA, parse_stand_in_answer
 from app.utils.retry import retry
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
@@ -53,6 +57,7 @@ How to work:
 - Start from the board history. Then read the code to confirm or correct what the history says. Prefer the code when they disagree, and say so.
 - You can only read files in the checkout. You cannot run commands, change files or reach the network.
 - Put the files, functions and commits you relied on in `sources`, as paths relative to the repository root or as commit hashes.
+- Put in `agent_id` the id of the session whose work the question is mostly about, copied from the list of the teammate's sessions. Prefer the worker that did the work over its lead. Leave it empty when no single session fits.
 - Keep `answer` under 250 words, and write it for the colleague who asked. It is the full record, and it appears on a details page.
 - Also write `summary`: one or two short sentences for a busy person reading Slack on a phone. Give the answer itself, or, when you hand the question over, the decision that is needed and the main risk. No lists, no headings, no file paths.
 
@@ -82,6 +87,9 @@ Recent commits on this branch:
 
 {recipient}'s agents' recent work, newest first:
 {agents}
+
+{recipient}'s sessions, with their ids and what each one worked on:
+{sessions}
 
 {recipient}'s recent notes, newest first:
 {notes}
@@ -121,6 +129,7 @@ Latest team notes, oldest first:
             branch_note=cls.BRANCH_NOTES[checkout.branch_state],
             git_log=checkout.git_log or "(no commits available)",
             agents=render_agents(agents=history.agents),
+            sessions=render_sessions(history=history),
             notes=render_notes(notes=history.notes),
             team=cls._render_team(
                 team=team, recipient=question.recipient_email

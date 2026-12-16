@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>$title</title>
+<style>$style</style>
+</head>
+<body>
+<main>
+  <section id="stage" aria-label="Agents at work">
+    <canvas id="network" aria-hidden="true"></canvas>
+    <div id="seats"></div>
+    <header><h1 id="name"></h1><p id="facts"></p></header>
+    <ul id="legend" aria-hidden="true">
+      <li class="key">Tasks:</li>
+      <li><i class="dot claimed"></i>In progress</li>
+      <li><i class="dot blocked"></i>Blocked</li>
+      <li><i class="dot open"></i>Open</li>
+      <li><i class="dot done"></i>Done</li>
+      <li><i class="line"></i>Messages</li>
+    </ul>
+    <div id="tip" hidden></div>
+    <div id="unopened" role="status" hidden></div>
+  </section>
+  <aside aria-label="Details">
+    <div id="panel"></div>
+  </aside>
+</main>
+<div id="offline" role="status" hidden>Can’t reach the board. This may be out of date.</div>
+<noscript>This page needs JavaScript.</noscript>
+<script type="application/json" id="data">$data</script>
+<script>$script</script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import time
 from datetime import datetime, timedelta
 from typing import Annotated
 
@@ -5,7 +6,11 @@ from app.answering.dispatch import Dispatcher
 from app.board.briefing import build_briefing
 from app.board.notes import post_note_to_board
 from app.core.auth import verify_person
-from app.core.config import ACTIVE_WINDOW_SECONDS, SEARCH_RESULT_LIMIT
+from app.core.config import (
+    ACTIVE_WINDOW_SECONDS,
+    BOARD_LINK_SECONDS,
+    SEARCH_RESULT_LIMIT,
+)
 from app.core.dependencies import (
     get_dispatcher,
     get_notifier,
@@ -18,6 +23,7 @@ from app.db.installs import fetch_plugin_installs
 from app.db.search import search_board
 from app.notify.notifiers import Notifier
 from app.utils.formatting import render_active, render_installs, render_search
+from app.utils.links import board_link
 from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy.orm import Session
 
@@ -96,4 +102,13 @@ def installs(
 ) -> TextResponse:
     return TextResponse(
         text=render_installs(installs=fetch_plugin_installs(session=session))
+    )
+
+
+@router.get("/board-link")
+def link(
+    _person: Annotated[Person, Depends(verify_person)],
+) -> TextResponse:
+    return TextResponse(
+        text=board_link(until=int(time.time()) + BOARD_LINK_SECONDS)
     )

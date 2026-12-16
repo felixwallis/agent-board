@@ -3,7 +3,7 @@ from typing import Annotated
 from app.answering.dispatch import Dispatcher
 from app.board.agents import start_agent
 from app.board.briefing import build_briefing
-from app.board.loop import decide_next_step
+from app.board.loop import decide_next_step, release_held_task
 from app.core.auth import verify_person
 from app.core.config import SUMMARY_INTERVAL_SECONDS
 from app.core.dependencies import get_dispatcher, get_session
@@ -76,6 +76,11 @@ def end(
 ) -> TextResponse:
     summary_due = save_agent_end(
         session=session, email=person.email, place=body
+    )
+    release_held_task(
+        session=session,
+        agent_id=body.agent_id,
+        reason="the worker's session ended before it finished",
     )
     if summary_due:
         dispatcher.summarize(agent_id=body.agent_id, background=background)

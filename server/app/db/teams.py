@@ -245,6 +245,27 @@ def fetch_team_status(
     )
 
 
+def fetch_recent_team_ids(
+    session: Session, since: datetime, limit: int
+) -> tuple[UUID, ...]:
+    latest = (
+        select(Agents.team_id, func.max(Agents.updated_at).label("seen_at"))
+        .where(Agents.team_id.is_not(None))
+        .where(Agents.updated_at >= since)
+        .group_by(Agents.team_id)
+        .order_by(func.max(Agents.updated_at).desc())
+        .limit(limit)
+        .subquery()
+    )
+    return tuple(
+        session.scalars(
+            select(Teams.team_id)
+            .join(latest, latest.c.team_id == Teams.team_id)
+            .order_by(Teams.created_at)
+        )
+    )
+
+
 def fetch_due_team_nudges(
     session: Session, created_before: datetime, activity_threshold: int
 ) -> tuple[TeamNudge, ...]:

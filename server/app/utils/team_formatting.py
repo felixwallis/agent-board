@@ -12,6 +12,7 @@ from app.core.types import (
     Viewer,
 )
 from app.utils.formatting import render_people, render_time
+from app.utils.links import team_link
 
 LEAD_GUIDANCE = """You lead the team "{name}" (team `{team_id}`). Its goal: {goal}
 - Break the goal into tasks that one worker can finish on its own in one sitting, and add them with `add_tasks`. Put the most important first, because workers take them in order.
@@ -64,6 +65,7 @@ def render_team_status(status: TeamStatus) -> str:
         f'# Team "{team.name}" (team `{team.team_id}`)',
         f"Goal: {team.goal}",
         f"Tasks: {render_counts(counts=status.counts)}",
+        f"Team page: {team_link(team_id=team.team_id)}",
     ]
     if status.agents:
         lines.append("\n## Agents")
@@ -122,7 +124,9 @@ def render_team_start(team: TeamRecord, lead: AgentRecord) -> str:
     return (
         f'Started the team "{team.name}" (team `{team.team_id}`), and this '
         f"session is its lead.{invited} Pass the `team_id` to `post` and "
-        f"`ask` for work on the team.\n\n{guidance}\n\n{command}"
+        f"`ask` for work on the team.\n\n{guidance}\n\n{command}\n\n"
+        "Give the user this page too. It shows the tasks and who is working "
+        f"on them: {team_link(team_id=team.team_id)}"
     )
 
 

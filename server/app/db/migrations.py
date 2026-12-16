@@ -1,6 +1,6 @@
 from sqlalchemy import Connection, Engine, inspect, text
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MIGRATION_LOCK = 4_242_001
 
 AGENTS_AND_TEAMS = (
@@ -53,6 +53,13 @@ AGENTS_AND_TEAMS = (
     "alter table teams add column digest_posted_at timestamp with time zone",
 )
 
+SESSION_PLACES = (
+    "alter table questions add column if not exists "
+    "recipient_agent_id varchar not null default ''",
+    "alter table agents add column if not exists "
+    "web_session_id varchar not null default ''",
+)
+
 
 def apply_migrations(engine: Engine) -> None:
     with engine.begin() as connection:
@@ -73,6 +80,9 @@ def apply_migrations(engine: Engine) -> None:
             return
         if has_table(connection=connection, name="sessions"):
             for statement in AGENTS_AND_TEAMS:
+                connection.execute(text(statement))
+        if has_table(connection=connection, name="questions"):
+            for statement in SESSION_PLACES:
                 connection.execute(text(statement))
         connection.execute(
             text("insert into schema_version (version) values (:version)"),

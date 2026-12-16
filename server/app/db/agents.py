@@ -9,6 +9,7 @@ from app.core.types import (
     BoardException,
     PersonHistory,
     Viewer,
+    WorkerHistory,
 )
 from app.db.notes import fetch_person_notes
 from app.db.tables import Agents, Connections, OrgContext, Tasks
@@ -89,6 +90,8 @@ def apply_place(row: Agents, place: AgentPlaceRequest) -> None:
         row.client = place.client
     if place.model:
         row.model = place.model
+    if place.web_session_id:
+        row.web_session_id = place.web_session_id
 
 
 def save_agent_end(
@@ -235,6 +238,7 @@ def fetch_person_history(
     email: str,
     repo: str,
     agent_limit: int,
+    worker_limit: int,
     note_limit: int,
 ) -> PersonHistory:
     same_repo_first = case((Agents.repo == repo, 0), else_=1)
@@ -247,10 +251,53 @@ def fetch_person_history(
     )
     return PersonHistory(
         agents=tuple(to_agent_record(row=row) for row in rows),
+        workers=fetch_person_workers(
+            session=session, email=email, limit=worker_limit
+        ),
         notes=fetch_person_notes(
             session=session, email=email, limit=note_limit
         ),
     )
+
+
+def fetch_person_workers(
+    session: Session, email: str, limit: int
+) -> tuple[WorkerHistory, ...]:
+    rows = session.scalars(
+        select(Agents)
+        .where(Agents.email == email)
+        .where(Agents.role == "worker")
+        .order_by(Agents.updated_at.desc())
+        .limit(limit)
+    ).all()
+    tasks = session.scalars(
+        select(Tasks)
+        .where(Tasks.claimed_by_agent_id.in_([row.agent_id for row in rows]))
+        .order_by(Tasks.claimed_at.desc())
+    ).all()
+    return tuple(
+        WorkerHistory(
+            agent=to_agent_record(row=row),
+            task_titles=tuple(
+                task.title
+                for task in tasks
+                if task.claimed_by_agent_id == row.agent_id
+            ),
+        )
+        for row in rows
+    )
+
+
+def fetch_solo_agents(
+    session: Session, since: datetime
+) -> tuple[AgentRecord, ...]:
+    rows = session.scalars(
+        select(Agents)
+        .where(Agents.team_id.is_(None))
+        .where(Agents.updated_at >= since)
+        .order_by(Agents.updated_at.desc())
+    )
+    return tuple(to_agent_record(row=row) for row in rows)
 
 
 def to_agent_record(row: Agents) -> AgentRecord:
@@ -266,6 +313,7 @@ def to_agent_record(row: Agents) -> AgentRecord:
         updated_at=row.updated_at,
         client=row.client,
         model=row.model,
+        web_session_id=row.web_session_id,
         team_id=row.team_id,
         role=row.role,
         parent_agent_id=row.parent_agent_id,

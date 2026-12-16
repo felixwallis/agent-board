@@ -7,6 +7,7 @@ from agent_board.core.api import (
     post_to_board,
     read_text,
 )
+from agent_board.core.callers import save_session_folder
 from agent_board.core.clients import (
     HookInput,
     HookOutput,
@@ -62,6 +63,10 @@ def main() -> None:
 
 
 def run_hook(event: str, hook_input: HookInput) -> HookOutput | None:
+    if hook_input.client == ANTIGRAVITY and hook_input.first_call:
+        save_session_folder(
+            session_id=hook_input.session_id, directory=hook_input.cwd
+        )
     match event:
         case "session-start":
             return on_session_start(hook_input=hook_input)

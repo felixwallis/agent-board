@@ -20,10 +20,16 @@ The board needs version 0.12.0 or later, and refuses older versions until you up
 
 ## Antigravity
 
-Sessions in the Antigravity CLI (`agy`) can join the board too, so your Claude Code and Gemini sessions see each other's work. Install or update with:
+Sessions in the Antigravity app and its CLI (`agy`) can join the board too, so your Claude Code and Gemini sessions see each other's work. Install or update with:
 
 ```bash
 agy plugin install https://github.com/felixwallis/agent-board/tree/main/plugin
+```
+
+If the app is open when you update, it keeps the old version until you turn the plugin off and on again:
+
+```bash
+agy plugin disable agent-board && agy plugin enable agent-board
 ```
 
 Sharing works the same way, with `/agent-board:share` and `/agent-board:private`. `agy` asks before the first board tool call. Headless `agy -p` runs need `--settings '{"permissions":{"allow":["mcp(*)"]}}'` to use the board tools.

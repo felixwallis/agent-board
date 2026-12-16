@@ -1,6 +1,9 @@
+from collections.abc import Mapping
 from pathlib import Path
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.types import CallToolResult, InputRequiredResult
 
 from agent_board.core.api import (
     BoardClientException,
@@ -9,23 +12,41 @@ from agent_board.core.api import (
     post_to_board,
     read_text,
 )
+from agent_board.core.callers import read_agent_id, read_directory
 from agent_board.core.privacy import mark_shared, sharing_is_off
-from agent_board.core.repository import RepositoryState, read_repository_state
-from agent_board.core.settings import AGENT_ID
+from agent_board.core.repository import read_repository_state
 from agent_board.guidance import GUIDANCE
 
-server = MCPServer(name="agent-board", instructions=GUIDANCE)
+
+class BoardServer(MCPServer):
+    async def call_tool(
+        self,
+        name: str,
+        arguments: dict[str, object],
+        context: Context | None = None,
+    ) -> CallToolResult | InputRequiredResult:
+        try:
+            return await super().call_tool(name, arguments, context)
+        except UnexpectedToolError as error:
+            if isinstance(error.__cause__, BoardClientException):
+                raise ToolError(error.__cause__.message) from error
+            raise
+
+
+server = BoardServer(name="agent-board", instructions=GUIDANCE)
 
 
 @server.tool(
     description="Post a short note to the team board. Set `team_id` to post "
     "it to one of your teams."
 )
-def post(text: str, team_id: str = "") -> str:
-    refuse_when_paused()
-    state = current_repository()
+def post(context: Context, text: str, team_id: str = "") -> str:
+    agent_id = require_agent_id(context=context)
+    directory = find_directory(context=context)
+    refuse_when_paused(directory=directory)
+    state = read_repository_state(directory=directory)
     body: dict[str, JsonValue] = {
-        "agent_id": require_agent_id(),
+        "agent_id": agent_id,
         "repo": state.repo,
         "branch": state.branch,
         "text": text,
@@ -36,8 +57,13 @@ def post(text: str, team_id: str = "") -> str:
 
 
 @server.tool(description="Search teammates' notes and agents' summaries.")
-def search_board(query: str, this_repository_only: bool = False) -> str:
-    repo = current_repository().repo if this_repository_only else ""
+def search_board(
+    context: Context, query: str, this_repository_only: bool = False
+) -> str:
+    repo = ""
+    if this_repository_only:
+        directory = find_directory(context=context)
+        repo = read_repository_state(directory=directory).repo
     return read_text(
         body=get_from_board(
             path="/api/search", params={"query": query, "repo": repo}
@@ -50,11 +76,14 @@ def search_board(query: str, this_repository_only: bool = False) -> str:
     "whoever worked in this repository most recently. Set `team_id` when the "
     "question is about one of your teams."
 )
-def ask(question: str, to: str = "", team_id: str = "") -> str:
-    refuse_when_paused()
+def ask(
+    context: Context, question: str, to: str = "", team_id: str = ""
+) -> str:
+    directory = find_directory(context=context)
+    refuse_when_paused(directory=directory)
     request: dict[str, JsonValue] = {
-        "agent_id": require_agent_id(),
-        "repo": current_repository().repo,
+        "agent_id": require_agent_id(context=context),
+        "repo": read_repository_state(directory=directory).repo,
         "text": question,
         "recipient_email": to,
     }
@@ -82,10 +111,13 @@ def reply(question_id: str, message: str) -> str:
     "email in `people` to bring their agents in: they give their take "
     "straight away, and the teammates hear about it later."
 )
-def start_team(name: str, goal: str, people: list[str] | None = None) -> str:
-    refuse_when_paused()
-    agent_id = require_agent_id()
-    state = current_repository()
+def start_team(
+    context: Context, name: str, goal: str, people: list[str] | None = None
+) -> str:
+    agent_id = require_agent_id(context=context)
+    directory = find_directory(context=context)
+    refuse_when_paused(directory=directory)
+    state = read_repository_state(directory=directory)
     text = read_text(
         body=post_to_board(
             path="/api/teams",
@@ -107,10 +139,11 @@ def start_team(name: str, goal: str, people: list[str] | None = None) -> str:
     description="Join a team as a worker, or as a lead with `role` set to "
     "`lead`. This shares the session on the team board."
 )
-def join_team(team_id: str, role: str = "worker") -> str:
-    refuse_when_paused()
-    agent_id = require_agent_id()
-    state = current_repository()
+def join_team(context: Context, team_id: str, role: str = "worker") -> str:
+    agent_id = require_agent_id(context=context)
+    directory = find_directory(context=context)
+    refuse_when_paused(directory=directory)
+    state = read_repository_state(directory=directory)
     text = read_text(
         body=post_to_board(
             path=f"/api/teams/{team_id}/agents",
@@ -130,11 +163,14 @@ def join_team(team_id: str, role: str = "worker") -> str:
     description="Answer a team you were added to, or add to one, with what "
     "the user said. Works in private sessions too."
 )
-def respond_to_team(team_id: str, message: str) -> str:
+def respond_to_team(context: Context, team_id: str, message: str) -> str:
     return read_text(
         body=post_to_board(
             path=f"/api/teams/{team_id}/respond",
-            body={"text": message, "agent_id": AGENT_ID},
+            body={
+                "text": message,
+                "agent_id": read_agent_id(meta=call_meta(context=context)),
+            },
         )
     )
 
@@ -143,12 +179,12 @@ def respond_to_team(team_id: str, message: str) -> str:
     description="Add tasks to a team's queue. Each task is one string: the "
     "first line is its title, and the rest is the detail a worker needs."
 )
-def add_tasks(team_id: str, tasks: list[str]) -> str:
+def add_tasks(context: Context, team_id: str, tasks: list[str]) -> str:
     return read_text(
         body=post_to_board(
             path=f"/api/teams/{team_id}/tasks",
             body={
-                "agent_id": require_agent_id(),
+                "agent_id": require_agent_id(context=context),
                 "tasks": [split_task(text=task) for task in tasks],
             },
         )
@@ -159,11 +195,11 @@ def add_tasks(team_id: str, tasks: list[str]) -> str:
     description="Take the next open task from a team's queue. Workers only. "
     "If you already hold a task, this returns it."
 )
-def take_task(team_id: str) -> str:
+def take_task(context: Context, team_id: str) -> str:
     return read_text(
         body=post_to_board(
             path=f"/api/teams/{team_id}/tasks/take",
-            body={"agent_id": require_agent_id()},
+            body={"agent_id": require_agent_id(context=context)},
         )
     )
 
@@ -174,13 +210,17 @@ def take_task(team_id: str) -> str:
     "person's decision or you could not finish it."
 )
 def finish_task(
-    team_id: str, task_id: str, result: str, blocked: bool = False
+    context: Context,
+    team_id: str,
+    task_id: str,
+    result: str,
+    blocked: bool = False,
 ) -> str:
     return read_text(
         body=post_to_board(
             path=f"/api/teams/{team_id}/tasks/{task_id}/finish",
             body={
-                "agent_id": require_agent_id(),
+                "agent_id": require_agent_id(context=context),
                 "result": result,
                 "blocked": blocked,
             },
@@ -218,20 +258,25 @@ def split_task(text: str) -> dict[str, str]:
     return {"title": title.strip()[:200], "detail": detail.strip()}
 
 
-def require_agent_id() -> str:
-    if not AGENT_ID:
+def require_agent_id(context: Context) -> str:
+    agent_id = read_agent_id(meta=call_meta(context=context))
+    if not agent_id:
         raise BoardClientException(
             message="The client did not give the board this session's id."
         )
-    return AGENT_ID
+    return agent_id
 
 
-def current_repository() -> RepositoryState:
-    return read_repository_state(directory=Path.cwd())
+def find_directory(context: Context) -> Path:
+    return read_directory(meta=call_meta(context=context))
 
 
-def refuse_when_paused() -> None:
-    if sharing_is_off(directory=Path.cwd()):
+def call_meta(context: Context) -> Mapping[str, object]:
+    return context.request_context.meta or {}
+
+
+def refuse_when_paused(directory: Path) -> None:
+    if sharing_is_off(directory=directory):
         raise BoardClientException(
             message="Board sharing is off for this folder or computer."
         )

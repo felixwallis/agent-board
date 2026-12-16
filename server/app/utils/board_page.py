@@ -120,9 +120,16 @@ def build_team_hubs(
                 link=find_own_link(agents=(worker,), source=source),
             )
             for number, worker in enumerate(list_workers(status=status), 1)
-            if worker.agent_id in working or worker.status == "active"
+            if worker.agent_id in working
+            or is_present(worker=worker, source=source)
         ),
     )
+
+
+def is_present(worker: AgentRecord, source: BoardSource) -> bool:
+    if source.whole_board:
+        return agent_state(agent=worker, now=source.now) == "running"
+    return worker.status == "active"
 
 
 def find_people(source: BoardSource) -> dict[str, str]:

@@ -303,19 +303,33 @@ def build_messages(
         *(
             build_question(
                 question=question,
-                sender=places.get(
-                    question.asker_agent_id, people[question.asker_email]
+                sender=find_place(
+                    agent_id=question.asker_agent_id,
+                    email=question.asker_email,
+                    people=people,
+                    places=places,
+                    source=source,
                 ),
-                receiver=places.get(
-                    question.recipient_agent_id,
-                    people[question.recipient_email],
+                receiver=find_place(
+                    agent_id=question.recipient_agent_id,
+                    email=question.recipient_email,
+                    people=people,
+                    places=places,
+                    source=source,
                 ),
             )
             for question in source.questions
         ),
         *(
             build_note(
-                note=note, sender=places.get(note.agent_id, people[note.email])
+                note=note,
+                sender=find_place(
+                    agent_id=note.agent_id,
+                    email=note.email,
+                    people=people,
+                    places=places,
+                    source=source,
+                ),
             )
             for note in source.notes
         ),
@@ -326,6 +340,20 @@ def build_messages(
         reverse=True,
     )
     return tuple(latest[:BOARD_MESSAGE_LIMIT])
+
+
+def find_place(
+    agent_id: str,
+    email: str,
+    people: dict[str, str],
+    places: dict[str, str],
+    source: BoardSource,
+) -> str:
+    if agent_id in places:
+        return places[agent_id]
+    if agent_id and source.whole_board:
+        return person_id(email=email)
+    return people[email]
 
 
 def build_question(

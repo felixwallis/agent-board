@@ -16,7 +16,7 @@ from app.db.agents import to_agent_record
 from app.db.notes import to_note_record
 from app.db.tables import Agents, Notes, Questions, Tasks, TeamPeople, Teams
 from app.db.tasks import count_tasks, fetch_claimed_titles, fetch_team_tasks
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, union, update
 from sqlalchemy.orm import Session
 
 
@@ -258,13 +258,24 @@ def fetch_team_status(
     )
 
 
-def fetch_recent_team_ids(
-    session: Session, since: datetime, limit: int
+def fetch_active_team_ids(
+    session: Session, active_since: datetime, held_since: datetime, limit: int
 ) -> tuple[UUID, ...]:
+    active = (
+        select(Agents.team_id)
+        .where(Agents.team_id.is_not(None))
+        .where(Agents.updated_at >= active_since)
+    )
+    holding = (
+        select(Tasks.team_id)
+        .join(Agents, Agents.agent_id == Tasks.claimed_by_agent_id)
+        .where(Tasks.status == "claimed")
+        .where(Tasks.claimed_at >= held_since)
+        .where(Agents.status == "active")
+    )
     latest = (
         select(Agents.team_id, func.max(Agents.updated_at).label("seen_at"))
-        .where(Agents.team_id.is_not(None))
-        .where(Agents.updated_at >= since)
+        .where(Agents.team_id.in_(union(active, holding)))
         .group_by(Agents.team_id)
         .order_by(func.max(Agents.updated_at).desc())
         .limit(limit)

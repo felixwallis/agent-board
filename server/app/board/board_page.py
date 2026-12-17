@@ -4,6 +4,8 @@ from typing import Annotated
 from uuid import UUID
 
 from app.core.config import (
+    ACTIVE_WINDOW_SECONDS,
+    BOARD_HELD_TASK_HOURS,
     BOARD_LOOKBACK_DAYS,
     BOARD_MESSAGE_LIMIT,
     BOARD_TASK_LIMIT,
@@ -15,7 +17,7 @@ from app.core.types import BoardException, BoardPage, BoardSource
 from app.db.agents import fetch_solo_agents
 from app.db.notes import fetch_board_notes
 from app.db.questions import fetch_board_questions
-from app.db.teams import fetch_recent_team_ids, fetch_team_status
+from app.db.teams import fetch_active_team_ids, fetch_team_status
 from app.utils.board_page import build_board_page
 from app.utils.links import board_link_is_valid, team_link_is_valid
 from fastapi import Depends
@@ -90,8 +92,11 @@ def get_board_page(
                     active_since=datetime.fromtimestamp(0, tz=UTC),
                     task_limit=BOARD_TASK_LIMIT,
                 )
-                for team_id in fetch_recent_team_ids(
-                    session=session, since=since, limit=BOARD_TEAM_LIMIT
+                for team_id in fetch_active_team_ids(
+                    session=session,
+                    active_since=now - timedelta(seconds=ACTIVE_WINDOW_SECONDS),
+                    held_since=now - timedelta(hours=BOARD_HELD_TASK_HOURS),
+                    limit=BOARD_TEAM_LIMIT,
                 )
             ),
             solo_agents=fetch_solo_agents(session=session, since=since),
